@@ -29,7 +29,7 @@ constexpr int64_t kStatusMs = 30000;     // 多久报一次状态
 constexpr int kSendBatch = 30;           // 一圈最多发多少包（补传时约 30 倍速）
 
 // 熄屏攒着发（见 voicelog.h）
-constexpr int64_t kBatchMs = 30000;        // 熄屏时多久连一次（戴敬力 10-16 定 30 秒）
+constexpr int64_t kBatchMs = 30000;        // 熄屏时多久连一次（陈默 10-16 定 30 秒）
 constexpr int64_t kWakeTimeoutMs = 20000;  // 醒来这么久还没连上服务器：先关 WiFi，下一轮再试（没网时也不一直扫）
 constexpr int64_t kQuietMs = 1000;         // 断开前要有这么久没人说话，免得一句话切成两半
 constexpr int64_t kMaxExtraMs = 30000;     // 一直有人说话：传完以后最多再连这么久，到点照样断
@@ -45,9 +45,22 @@ void SetMic(bool on) {
 
 bool Voicelog::WantLive() const {
     const int e = enroll_state_.load();
-    return screen_on_ || plugged_ || power_off_ || menu_open_ || e == kEnrollRecording || e == kEnrollWaiting ||
-           enroll_start_pending_ || enroll_end_pending_ || enroll_cancel_pending_ || people_ask_pending_ ||
-           snapshot_requested_;
+    if (power_off_ || menu_open_ || e == kEnrollRecording || e == kEnrollWaiting ||
+        enroll_start_pending_ || enroll_end_pending_ || enroll_cancel_pending_ || people_ask_pending_ ||
+        snapshot_requested_) {
+        return true;
+    }
+    // 话筒要留着 WiFi。录音机亮屏才实时，熄屏走下面的阶段性上传。
+    if (mode_.load() == kMic) return true;
+    return screen_on_.load();
+}
+
+void Voicelog::ToggleUse() {
+    const int next = mode_.load() == kMic ? kRecorder : kMic;
+    mode_.store(next);
+    Settings settings("voicelog", true);
+    settings.SetInt("use", next);
+    ESP_LOGI(TAG, "换成%s", next == kMic ? "话筒" : "录音机");
 }
 
 void Voicelog::Start() {
@@ -66,8 +79,11 @@ void Voicelog::Start() {
 
     Settings settings("voicelog", false);
     recording_ = settings.GetInt("paused", 0) == 0;
+    mode_ = settings.GetInt("use", kRecorder) == kMic ? kMic : kRecorder;
+    mac_saved_ = settings.GetString("mac");
 
     xTaskCreate(UplinkTaskEntry, "voicelog_up", 8192, this, 3, &task_);
+    xTaskCreate(MicTaskEntry, "voicelog_mic", 12288, this, 4, nullptr);
     // 屏幕单独一个任务每秒刷一次：上传任务连服务器时会卡十来秒，不能让屏幕跟着停
     // 栈给足：建 LVGL 控件、量文字宽度很吃栈（4KB 时 2.6.3 开机就崩、一直重启闪屏）。
     // 第一帧还要在这个任务里把整屏刷进面板（lv_refr_now），再多留一点。
@@ -256,11 +272,17 @@ void Voicelog::StartEnroll() {
 }
 
 void Voicelog::PushPacket(std::unique_ptr<AudioStreamPacket> packet) {
-    if (ring_ == nullptr || !packet || packet->payload.empty()) return;
+    if (!packet || packet->payload.empty()) return;
     // 声纹页上只有正在录的那 15 秒进队列，选人时说的话不进对话
     if (menu_open_ && enroll_state_ != kEnrollRecording) return;
     if (!recording_ && enroll_state_ != kEnrollRecording) return;
     if (power_off_) return;  // 要关机了：不再攒，把攒的传完
+    // 话筒不进云端日记，改送到局域网里的电脑。正在录声纹的那 15 秒除外，声纹还是要传上去。
+    if (mode_.load() == kMic && enroll_state_ != kEnrollRecording) {
+        MicFeed(packet->payload.data(), packet->payload.size());
+        return;
+    }
+    if (ring_ == nullptr) return;
     const size_t len = packet->payload.size();
     const size_t need = kHeader + len;
     if (len > 0xFFFF || need > capacity_) return;
@@ -320,6 +342,21 @@ void Voicelog::UplinkTask() {
         Protocol* protocol = protocol_.load();
         if (protocol == nullptr) {
             // 开机还没联网激活：照旧一直连着找网，不关 WiFi
+            vTaskDelay(pdMS_TO_TICKS(200));
+            continue;
+        }
+
+        // 话筒：不跟云端日记说话。切过来之前已经录进队列的，先传完再停。
+        const bool mic_idle = mode_.load() == kMic && Drained() && !power_off_.load() && !menu_open_.load() &&
+                              enroll_state_ != kEnrollRecording && enroll_state_ != kEnrollWaiting &&
+                              !enroll_start_pending_ && !enroll_end_pending_ && !enroll_cancel_pending_ &&
+                              !people_ask_pending_ && !snapshot_requested_;
+        if (mic_idle) {
+            if (protocol->IsAudioChannelOpened()) {
+                protocol->CloseAudioChannel(false);
+                online_ = false;
+                was_open = false;
+            }
             vTaskDelay(pdMS_TO_TICKS(200));
             continue;
         }
@@ -588,6 +625,7 @@ void Voicelog::UpdateDisplay() {
     VoicelogView view;
     view.booting = NowMs() < 2500;
     view.screen_on = screen_on_.load();
+    view.mic = mode_.load() == kMic;
     view.upgrade_pct = upgrade_pct_.load();
     view.power_off = power_off_.load();
     view.menu = menu_open_.load();
@@ -610,6 +648,12 @@ void Voicelog::UpdateDisplay() {
     view.recording = recording_.load() && !view.menu;
     view.online = online_.load();
     view.wifi_connected = WifiManager::GetInstance().IsConnected();
+    view.ssid = view.wifi_connected ? WifiManager::GetInstance().GetSsid() : "";
+    {
+        std::lock_guard<std::mutex> lock(mic_mu_);
+        view.mac = mac_shown_;
+        view.mac_on = mac_on_;
+    }
     view.config_mode = Application::GetInstance().GetDeviceState() == kDeviceStateWifiConfiguring;
     // 电量走 I2C，5 秒读一次就够
     static int64_t bat_at = -10000;
@@ -625,7 +669,7 @@ void Voicelog::UpdateDisplay() {
     view.backlog_sec = BacklogMs() / 1000;
     {
         std::lock_guard<std::mutex> lock(stats_mutex_);
-        // 服务端的数 + 收到以后自己在录的时间（戴敬力 10-15：“185 一直不更新……会觉得很断层”）
+        // 服务端的数 + 收到以后自己在录的时间（陈默 10-15：“185 一直不更新……会觉得很断层”）
         view.upgrade_to = upgrade_to_;
         view.recorded_sec = recorded_sec_;
         if (recorded_sec_ >= 0 && recording_ && !menu_open_) view.recorded_sec += (int)((NowMs() - recorded_at_ms_) / 1000);

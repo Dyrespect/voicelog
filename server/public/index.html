@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f3ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141311" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.png">
+<title>随身录音 · 快速上手</title>
+<link rel="stylesheet" href="console.css?v=3">
+</head>
+<body>
+<!-- 仅在公网开启访问密码后才会显示；本机运行默认直进主页，零登录门槛 -->
+<div id="authGate" class="auth-gate" hidden>
+  <div class="auth-card">
+    <div class="cassette-badge"><span class="rec-dot"></span>VOICELOG</div>
+    <h1>请输入访问密码</h1>
+    <p class="muted">当前服务已开启访问保护，请输入你设置的密码继续。</p>
+    <form id="authForm">
+      <label class="field">
+        <span>访问密码</span>
+        <input id="authInput" type="password" placeholder="输入密码" autocomplete="current-password" required>
+      </label>
+      <div id="authError" class="err-line" hidden></div>
+      <button type="submit" class="btn primary full">进入</button>
+    </form>
+  </div>
+</div>
+
+<div id="appShell" class="shell" hidden>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-wrap">
+        <span class="rec-dot" id="brandDot"></span>
+        <span class="brand">随身录音</span>
+        <span class="pill" id="modeBadge">载入中…</span>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="setup">快速配置</button>
+        <button type="button" class="tab" data-tab="logs">每日记录</button>
+      </nav>
+      <div class="topbar-actions">
+        <a id="openTalkBtn" class="btn ghost sm" href="talk/" target="_blank" rel="noopener">全屏口述 ↗</a>
+        <button type="button" id="logoutBtn" class="btn ghost sm" hidden>退出</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== Tab 1：小白一页式三步上手 ==================== -->
+    <section id="tab-setup" class="panel">
+      <div class="hero">
+        <h1>三步配好，马上能用</h1>
+        <p class="muted">原始声音只在内存转成文字后立即销毁。全部配置保存在本机，不绑定任何会员。</p>
+        <div class="stepper">
+          <div class="step" id="step1Badge"><span class="step-num">1</span><span>填 1 个语音 Key</span></div>
+          <div class="step-line"></div>
+          <div class="step" id="step2Badge"><span class="step-num">2</span><span>对着话筒试一句</span></div>
+          <div class="step-line"></div>
+          <div class="step" id="step3Badge"><span class="step-num">3</span><span>连上 65 元小磁带机</span></div>
+        </div>
+      </div>
+
+      <!-- 第 1 步：只填最核心的 Key / URL -->
+      <div class="card step-card">
+        <div class="step-card-head">
+          <div class="step-title-wrap">
+            <span class="badge-num">1</span>
+            <div>
+              <h2>填上你的语音识别 API</h2>
+              <p class="muted sm">填完就能把说话实时变成文字，不用改任何代码文件。</p>
+            </div>
+          </div>
+          <button type="button" id="useMockLink" class="link-btn">先不填，用演示模式试试</button>
+        </div>
+
+        <div class="provider-switch" id="providerSwitch">
+          <button type="button" class="p-btn active" data-provider="dashscope">
+            <strong>阿里百炼（最推荐）</strong>
+            <span>只要填 1 把 Key · 中文极准 · 安静不扣费</span>
+          </button>
+          <button type="button" class="p-btn" data-provider="openai_compat">
+            <strong>本地 Whisper / 其他接口</strong>
+            <span>填接口地址 URL · 支持离线免费转写</span>
+          </button>
+        </div>
+
+        <form id="quickAsrForm" class="mt">
+          <div id="quickDashscope">
+            <label class="field">
+              <div class="label-row">
+                <span>阿里百炼 API Key</span>
+                <a class="ext-link" href="https://bailian.console.aliyun.com/?apiKey=1" target="_blank" rel="noopener">没有 Key？去阿里云百炼 1 分钟免费领 →</a>
+              </div>
+              <input id="dashscopeApiKey" type="password" placeholder="粘贴你的 sk-xxxxxxxxxxxxxxxx" autocomplete="off">
+              <small class="hint-line">填这一把 Key，语音转文字（约 0.86 元/小时说话）和自动起对话标题就都配好了。</small>
+            </label>
+          </div>
+
+          <div id="quickOpenai" hidden>
+            <div class="row wrap mb">
+              <span class="muted sm">一键填入常用接口：</span>
+              <button type="button" class="chip" data-asr-preset="local_whisper">本机 Whisper</button>
+              <button type="button" class="chip" data-asr-preset="siliconflow">硅基流动 SenseVoice</button>
+              <button type="button" class="chip" data-asr-preset="openai">OpenAI Whisper</button>
+            </div>
+            <div class="grid-3">
+              <label class="field">
+                <span>接口地址（Base URL）</span>
+                <input id="openaiBaseUrl" type="url" placeholder="http://127.0.0.1:8000/v1">
+              </label>
+              <label class="field">
+                <span>模型名称</span>
+                <input id="openaiModel" type="text" placeholder="whisper-1">
+              </label>
+              <label class="field">
+                <span>API Key（本机免费服务可留空）</span>
+                <input id="openaiApiKey" type="password" placeholder="sk-… 或留空" autocomplete="off">
+              </label>
+            </div>
+          </div>
+
+          <div id="quickMockTip" class="tip-box mt" hidden>
+            当前为<strong>演示模式（不调用外部 API）</strong>：你可以直接去第 2 步对着麦克风说话，先确认话筒和流程畅通；随时点上方切回真实识别。
+          </div>
+
+          <div class="row wrap mt">
+            <button type="submit" id="saveAndTestBtn" class="btn primary">保存并测一下通不通</button>
+            <span id="quickAsrOut" class="inline-result" hidden></span>
+          </div>
+        </form>
+      </div>
+
+      <!-- 第 2 步：当场对着麦克风试一句（内嵌一键口述） -->
+      <div class="card step-card mt">
+        <div class="step-card-head">
+          <div class="step-title-wrap">
+            <span class="badge-num">2</span>
+            <div>
+              <h2>现在就开口试一句（不用买硬件也能用）</h2>
+              <p class="muted sm">点一下红钮开始说，再点一下结束并自动复制全文——平时给微信或 AI 输大段话也能直接用它。</p>
+            </div>
+          </div>
+          <a id="openTalkStep2" class="btn ghost sm" href="talk/" target="_blank" rel="noopener">独立全屏口述页 ↗</a>
+        </div>
+
+        <div class="mic-stage">
+          <button type="button" id="inlineRecBtn" class="inline-rec" aria-label="开始说话">
+            <span class="inline-dot"></span>
+          </button>
+          <div class="mic-body">
+            <div class="mic-status-row">
+              <strong id="inlineMicStatus">点左边红钮，随便说句话试试</strong>
+              <button type="button" id="inlineCopyBtn" class="btn ghost sm" hidden>复制文字</button>
+            </div>
+            <div id="inlineMicText" class="mic-text">说出来的字会实时出现在这里…</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 第 3 步：像小智一样 3 小步连上 65 元 ESP32 磁带机 -->
+      <div class="card step-card mt">
+        <div class="step-card-head">
+          <div class="step-title-wrap">
+            <span class="badge-num">3</span>
+            <div>
+              <h2>连上你的 65 元 ESP32 小磁带机（可选）</h2>
+              <p class="muted sm">买现成焊好的「正辰 1.54 寸 ESP32-S3 方屏」，刷入通用安装包后，配网粘一行地址就能自动连上。</p>
+            </div>
+          </div>
+          <button type="button" id="refreshDevBtn" class="btn ghost sm">刷新板子状态</button>
+        </div>
+
+        <div class="mini-steps">
+          <div class="mini-step">
+            <div class="mini-k">① 刷入通用安装包（已刷好可跳过）</div>
+            <div class="muted sm">用数据线把板子插到电脑，Chrome 打开 <a class="ext-link" href="https://espressif.github.io/esptool-js/" target="_blank" rel="noopener">ESP 网页刷机工具 ↗</a>，选择仓库 Release 里的 <code>voicelog-zhengchen-1.54-merged.bin</code>，地址填 <code>0x0</code> 点刷入即可（完全不用装开发软件）。</div>
+          </div>
+
+          <div class="mini-step">
+            <div class="mini-k">② 手机给板子配网，粘进下面这行地址</div>
+            <div class="muted sm">长按板子 <code>BOOT</code> 键 → 手机连上板子热点 → 浏览器打开 <code>192.168.4.1</code> → 点顶部「高级选项」→ 把这行粘贴到 <strong>Custom OTA URL</strong> 保存重启：</div>
+            <div class="copy-hero mt-sm">
+              <code id="primaryOtaUrl">正在获取本机局域网地址…</code>
+              <button type="button" id="copyPrimaryOtaBtn" class="btn primary sm">一键复制</button>
+            </div>
+            <div id="extraOtaWrap" class="muted sm mt-sm" hidden></div>
+          </div>
+
+          <div class="mini-step">
+            <div class="mini-k">③ 开机自动上线</div>
+            <div id="deviceCards" class="device-grid mt-sm">
+              <div class="empty-inline">等待板子连上…（本机默认局域网免白名单直连，板子填完上方地址重启后会自动出现在这里）</div>
+            </div>
+            <div id="pendingBox" class="mt-sm" hidden>
+              <div class="muted sm mb-xs">发现未在白名单里的新板子，点一下允许接入：</div>
+              <div id="pendingList" class="chip-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 第 4 步：接上你的 AI Agent（MCP / REST / Webhook） -->
+      <div class="card step-card mt">
+        <div class="step-card-head">
+          <div class="step-title-wrap">
+            <span class="badge-num">4</span>
+            <div>
+              <h2>接上你的 AI Agent（可选 · 开放接口）</h2>
+              <p class="muted sm">内置标准 <strong>MCP</strong>、<strong>REST</strong> 与 <strong>Webhook</strong> 接口，让 Claude Code、Cursor、Antigravity、OpenClaw 或 n8n 直接读取你刚说的话去干活。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="mini-steps">
+          <div class="mini-step">
+            <div class="mini-k">① 一键接入 MCP（Claude Code / Cursor / Antigravity / Dify）</div>
+            <div class="muted sm">把下面这个 MCP 地址粘进你的 AI 助手配置，它就立刻拥有「拉最新口述 / 查今天对话 / 搜索原话」等 5 个工具：</div>
+            <div class="copy-hero mt-sm">
+              <code id="mcpUrlBox">http://127.0.0.1:8796/mcp</code>
+              <div class="row">
+                <button type="button" id="copyMcpUrlBtn" class="btn primary sm">复制 MCP 地址</button>
+                <button type="button" id="copyMcpJsonBtn" class="btn ghost sm">复制 JSON 配置</button>
+              </div>
+            </div>
+            <div class="muted sm mt-sm">轻量 REST 接口同样开箱即用：<code>GET /api/v1/latest</code>（拿最新口述与对话） · <code>GET /api/v1/search?q=关键词</code>（搜原话）。</div>
+          </div>
+
+          <div class="mini-step">
+            <div class="mini-k">② 说完自动推送给下游 Agent / 机器人（Webhook，可选）</div>
+            <div class="muted sm mb-xs">每当你口述结束或硬件完成一段对话起好标题，自动向下面这个地址 POST JSON（适合接飞书、n8n、OpenClaw 或你自己的系统）：</div>
+            <form id="webhookForm" class="stack-sm mt-sm">
+              <div class="grid-2">
+                <label class="field">
+                  <span>回调地址（Webhook URL）</span>
+                  <input id="webhookUrl" type="url" placeholder="https://example.com/hooks/voicelog">
+                </label>
+                <label class="field">
+                  <span>校验密钥（可选，放请求头 X-VoiceLog-Secret）</span>
+                  <input id="webhookSecret" type="password" placeholder="可留空" autocomplete="off">
+                </label>
+              </div>
+              <div class="row wrap">
+                <label class="check-line"><input id="pushOnDictation" type="checkbox"> 网页口述说完立刻推</label>
+                <label class="check-line"><input id="pushOnConversation" type="checkbox"> 硬件对话起好标题立刻推</label>
+              </div>
+              <div class="row wrap">
+                <button type="submit" class="btn primary sm">保存推送设置</button>
+                <button type="button" id="testWebhookBtn" class="btn ghost sm">发一条测试推送</button>
+                <span id="testWebhookOut" class="inline-result" hidden></span>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <!-- 折叠抽屉：专业玩家进阶设置（默认收起，不干扰小白！） -->
+      <details class="advanced-drawer mt" id="advancedDrawer">
+        <summary>
+          <span>进阶设置与专业选项</span>
+          <span class="muted sm">热词纠偏 · 自定义大模型 · 静音省钱 · 声纹管理 · 云端 COS · 公网域名与访问密码</span>
+        </summary>
+
+        <div class="advanced-body stack">
+          <!-- 进阶 A：热词 -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>专属热词表（人名 / 专有名词纠偏）</h3>
+                <p class="muted sm">一行写一个常被听错的词，点右侧按钮免费同步到阿里百炼词表。</p>
+              </div>
+              <div class="row">
+                <button type="button" id="saveHotwordsBtn" class="btn ghost sm">保存词表</button>
+                <button type="button" id="syncHotwordsBtn" class="btn primary sm">同步到百炼</button>
+              </div>
+            </div>
+            <textarea id="hotwordsText" class="code-area" rows="3" placeholder="# 一行一个热词&#10;随身录音"></textarea>
+            <div id="hotwordsOut" class="test-out" hidden></div>
+          </div>
+
+          <!-- 进阶 B：自定义大模型 + VAD + 存储 + 公网密码 -->
+          <form id="advancedForm" class="stack">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3>对话自动起标题大模型（LLM）</h3>
+                  <p class="muted sm">使用阿里百炼时默认自动复用上面的 Key 跑 <code>qwen-flash</code>；也可换 DeepSeek 或本机 Ollama。</p>
+                </div>
+                <button type="button" id="testLlmBtn" class="btn ghost sm">测试模型</button>
+              </div>
+              <div class="row wrap mb">
+                <label class="check-line"><input id="llmEnabled" type="checkbox"> 启用自动起标题</label>
+                <button type="button" class="chip" data-llm-preset="dashscope">阿里百炼</button>
+                <button type="button" class="chip" data-llm-preset="deepseek">DeepSeek</button>
+                <button type="button" class="chip" data-llm-preset="ollama">本地 Ollama</button>
+              </div>
+              <div class="grid-3">
+                <label class="field"><span>Base URL</span><input id="llmBaseUrl" type="url"></label>
+                <label class="field"><span>模型名</span><input id="llmModel" type="text"></label>
+                <label class="field"><span>API Key（同百炼可留空）</span><input id="llmApiKey" type="password" placeholder="留空自动复用百炼 Key" autocomplete="off"></label>
+              </div>
+              <div id="testLlmOut" class="test-out" hidden></div>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <h3>语音细节与静音过滤</h3>
+                <div class="stack-sm mt-sm">
+                  <label class="field">
+                    <span>百炼识别模型</span>
+                    <input id="dashscopeModel" type="text" placeholder="paraformer-realtime-v2">
+                  </label>
+                  <label class="field">
+                    <span>识别语言提示（如 zh 或 zh,en）</span>
+                    <input id="languageHints" type="text" placeholder="zh">
+                  </label>
+                  <label class="field">
+                    <span>静音拦截模式</span>
+                    <select id="vadMode">
+                      <option value="shadow">shadow（音量底噪门 + VAD 影子对比）</option>
+                      <option value="on">on（Silero VAD 人声模型拦截，最省钱）</option>
+                      <option value="off">off（纯音量底噪门限，零模型依赖）</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>说话人归并阈值（0.40 – 0.85）</span>
+                    <input id="speakerThreshold" type="number" step="0.05" min="0.4" max="0.85">
+                  </label>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <h3>文字存储位置</h3>
+                  <button type="button" id="testStorageBtn" class="btn ghost sm">测试读写</button>
+                </div>
+                <label class="field">
+                  <span>存储方式</span>
+                  <select id="storageBackend">
+                    <option value="local">本机目录（默认，免费零依赖）</option>
+                    <option value="cos">腾讯云 COS（适合云端备份）</option>
+                  </select>
+                </label>
+                <div id="storageLocalFields" class="mt-sm">
+                  <label class="field"><span>本地路径</span><input id="storageLocalDir" type="text"></label>
+                </div>
+                <div id="storageCosFields" class="grid-2 mt-sm" hidden>
+                  <label class="field"><span>SecretId</span><input id="cosSecretId" type="password" autocomplete="off"></label>
+                  <label class="field"><span>SecretKey</span><input id="cosSecretKey" type="password" autocomplete="off"></label>
+                  <label class="field"><span>Bucket</span><input id="cosBucket" type="text"></label>
+                  <label class="field"><span>Region</span><input id="cosRegion" type="text" placeholder="ap-guangzhou"></label>
+                </div>
+                <div id="testStorageOut" class="test-out" hidden></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>公网部署、访问密码与设备白名单</h3>
+              <p class="muted sm mb">如果只是在自己电脑局域网用，这里全部保持默认即可；放到公网服务器时建议开启访问密码并关闭自由接入。</p>
+              <div class="grid-2">
+                <label class="field">
+                  <span>公网域名基址 PUBLIC_BASE（本机留空）</span>
+                  <input id="publicBase" type="url" placeholder="例如 https://voice.example.com">
+                </label>
+                <label class="field">
+                  <span>自定义访问密码（开启保护后生效）</span>
+                  <input id="adminToken" type="password" placeholder="留空保持原密码" autocomplete="new-password">
+                </label>
+              </div>
+              <div class="row wrap mt">
+                <label class="check-line"><input id="requireAdminAuth" type="checkbox"> 开启网页访问密码保护（部署到公网服务器推荐勾选）</label>
+                <label class="check-line"><input id="allowAllDevices" type="checkbox"> 允许局域网任意新板子直接接入（公网部署建议取消勾选）</label>
+              </div>
+              <div class="mt">
+                <div class="muted sm mb-xs">已允许的白名单 MAC（取消上方勾选后生效）：</div>
+                <div id="whitelistBox" class="chip-list"></div>
+                <div class="row mt-sm">
+                  <input id="newMacInput" type="text" placeholder="手动添加 MAC，如 aa:bb:cc:dd:ee:ff" style="max-width:280px">
+                  <button type="button" id="addMacBtn" class="btn ghost sm">加入白名单</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="row" style="justify-content:flex-end">
+              <button type="submit" class="btn primary">保存进阶设置</button>
+            </div>
+          </form>
+
+          <!-- 进阶 C：声纹与本地 ONNX 模型 -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>声纹名单与可选本地模型（约 35 MB）</h3>
+                <p class="muted sm">不装本地模型也能正常转文字；装上后可区分说话人、双击板子录声纹并开启 Silero 人声静音拦截。</p>
+              </div>
+              <button type="button" id="refreshVpBtn" class="btn ghost sm">刷新</button>
+            </div>
+            <div id="vpList" class="vp-list mb"></div>
+            <div id="modelGrid" class="model-grid"></div>
+            <div class="tip-box mt-sm">
+              <strong>一键下载三个模型：</strong>在 <code>server</code> 目录运行 <code>npm run download-models</code>（国内网络可用 <code>node scripts/download-models.mjs --mirror</code>），下完重启即可。
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ==================== Tab 2：每日记录 ==================== -->
+    <section id="tab-logs" class="panel" hidden>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-label">今日已录</div><div class="kpi-val" id="kpiRec">—</div></div>
+        <div class="kpi"><div class="kpi-label">送识别时长</div><div class="kpi-val" id="kpiAsr">—</div></div>
+        <div class="kpi"><div class="kpi-label">今日估算费用</div><div class="kpi-val" id="kpiCost">—</div></div>
+        <div class="kpi"><div class="kpi-label">在线板子 / 声纹</div><div class="kpi-val" id="kpiDev">—</div></div>
+      </div>
+
+      <div class="subbar">
+        <div class="seg-group">
+          <button type="button" class="seg active" data-logview="board">硬件随身记录</button>
+          <button type="button" class="seg" data-logview="dictation">网页口述记录</button>
+        </div>
+        <div class="row">
+          <button type="button" id="seedDemoBtn" class="btn ghost sm">写入示例看看效果</button>
+          <button type="button" id="refreshLogsBtn" class="btn ghost sm">刷新</button>
+        </div>
+      </div>
+
+      <div id="boardLogsWrap" class="logs-layout">
+        <aside class="day-list card">
+          <div class="card-head"><h3>日期</h3></div>
+          <div id="dayList" class="day-items"><div class="empty">暂无记录</div></div>
+        </aside>
+        <article class="day-detail card">
+          <div class="card-head">
+            <div>
+              <h3 id="dayTitle">选择一天查看</h3>
+              <div id="dayMeta" class="muted sm"></div>
+            </div>
+            <div class="row">
+              <button type="button" id="copyMdBtn" class="btn ghost sm" hidden>复制 Markdown</button>
+              <button type="button" id="downloadMdBtn" class="btn ghost sm" hidden>下载 .md</button>
+            </div>
+          </div>
+          <div id="dayBody" class="day-body"><div class="empty">还没有记录。连上板子说话后会自动按对话整理在这里，也可以点上方「写入示例看看效果」。</div></div>
+        </article>
+      </div>
+
+      <div id="dictationLogsWrap" class="card" hidden>
+        <div class="card-head">
+          <div>
+            <h3>最近 7 天网页口述</h3>
+            <div class="muted sm">在首页第 2 步或独立口述页说过的每一段都留在这里，随时一键复制。</div>
+          </div>
+          <a id="openTalkInline" class="btn primary sm" href="talk/" target="_blank" rel="noopener">去说一段 ↗</a>
+        </div>
+        <div id="dictationBody" class="dict-list"><div class="empty">暂无口述记录</div></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="snapModal" class="modal" hidden>
+  <div class="modal-card">
+    <div class="card-head">
+      <h3 id="snapTitle">板子屏幕画面</h3>
+      <button type="button" id="closeSnapBtn" class="btn ghost sm">关闭</button>
+    </div>
+    <img id="snapImg" alt="板子屏幕截图">
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<script src="console.js?v=4"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+services:
+  voicelog:
+    build: .
+    container_name: voicelog
+    restart: unless-stopped
+    ports:
+      - "8796:8796"
+    volumes:
+      - ./server/data:/app/server/data
+      - ./server/models:/app/server/models
+    environment:
+      - TZ=Asia/Shanghai
+      # 首次启动后查看 docker logs voicelog 获取浏览器管理后台直达链接，
+      # 所有语音 API、热词、设备白名单均可直接在网页后台配置并持久化在 ./server/data/config.json。

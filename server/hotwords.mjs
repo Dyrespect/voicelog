@@ -1,34 +1,46 @@
-// 把 hotwords.txt 建成 / 更新成百炼热词表（paraformer-realtime-v2 用）。热词免费。
-// 用法：node hotwords.mjs          （密钥读 DASHSCOPE_API_KEY，没有就读 VOICELOG_ENV 指的文件）
-// 第一次：建表，打印 vocabulary_id → 填进服务器 /opt/voicelog/.env 的 ASR_VOCABULARY_ID，重启服务。
-// 以后：环境里有 ASR_VOCABULARY_ID 就是更新那张表（改完马上生效，不用重启）。
+// 把 hotwords.txt 同步到阿里百炼热词表（paraformer-realtime-v2，热词免费）。
+// 自动读取 data/config.json 和环境变量，并自动把生成的 vocabulary_id 写回 data/config.json。
+// 也可以直接在网页管理后台「语音与 API → 专属热词表」里可视化操作。
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createConfigStore } from './src/config.mjs';
 
-const envFile = process.env.VOICELOG_ENV;
-const fileEnv = {};
-if (envFile && fs.existsSync(envFile)) {
-  for (const line of fs.readFileSync(envFile, 'utf8').split('\n')) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m) fileEnv[m[1]] = m[2];
-  }
+const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
+const store = createConfigStore({ serverDir: SERVER_DIR });
+const cfg = store.get();
+
+const apiKey = cfg.asr.dashscopeApiKey;
+const vocabId = cfg.asr.vocabularyId;
+if (!apiKey) {
+  console.error('缺少阿里百炼 API Key：请在网页后台「语音与 API」配置，或设置环境变量 DASHSCOPE_API_KEY');
+  process.exit(2);
 }
-const get = (k) => process.env[k] || fileEnv[k];
-const apiKey = get('DASHSCOPE_API_KEY');
-const vocabId = get('ASR_VOCABULARY_ID');
-if (!apiKey) { console.error('缺 DASHSCOPE_API_KEY'); process.exit(2); }
 
-const words = fs.readFileSync(new URL('./hotwords.txt', import.meta.url), 'utf8')
-  .split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-const vocabulary = words.map((text) => ({ text, weight: 4, lang: /[一-鿿]/.test(text) ? 'zh' : 'en' }));
+const words = fs.readFileSync(cfg.paths.hotwordsFile, 'utf8')
+  .split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+if (!words.length) {
+  console.error('hotwords.txt 为空');
+  process.exit(2);
+}
 
+const vocabulary = words.map((text) => ({ text, weight: 4, lang: /[\u4e00-\u9fff]/.test(text) ? 'zh' : 'en' }));
 const input = vocabId
   ? { action: 'update_vocabulary', vocabulary_id: vocabId, vocabulary }
-  : { action: 'create_vocabulary', target_model: 'paraformer-realtime-v2', prefix: 'voicelog', vocabulary };
+  : { action: 'create_vocabulary', target_model: cfg.asr.dashscopeModel || 'paraformer-realtime-v2', prefix: 'voicelog', vocabulary };
+
 const res = await fetch('https://dashscope.aliyuncs.com/api/v1/services/audio/asr/customization', {
   method: 'POST',
   headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ model: 'speech-biasing', input }),
 });
 const data = await res.json();
-if (!res.ok) { console.error('失败', res.status, JSON.stringify(data)); process.exit(1); }
-console.log(vocabId ? `更新了 ${vocabId}（${words.length} 个词）` : `建好了：ASR_VOCABULARY_ID=${data.output.vocabulary_id}（${words.length} 个词）`);
+if (!res.ok) { console.error('同步失败', res.status, JSON.stringify(data)); process.exit(1); }
+
+if (vocabId) {
+  console.log(`已更新热词表 ${vocabId}（${words.length} 个词）`);
+} else {
+  const newId = data.output?.vocabulary_id || '';
+  if (newId) store.update({ asr: { vocabularyId: newId } });
+  console.log(`已新建热词表并写入配置：ASR_VOCABULARY_ID=${newId}（${words.length} 个词）`);
+}

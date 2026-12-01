@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="口述">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f5f3ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151412" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="icon.png">
+<title>随身口述</title>
+<style>
+:root {
+  --bg: #f5f3ee; --card: #fffdf8; --ink: #1f1d1a; --mute: #8c867c; --line: #e4dfd4;
+  --red: #d23f2a; --red-soft: rgba(210, 63, 42, .16);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151412; --card: #1e1c19; --ink: #ece8df; --mute: #8f897e; --line: #2e2b26;
+    --red: #e2553f; --red-soft: rgba(226, 85, 63, .22);
+  }
+}
+* { box-sizing: border-box; }
+[hidden]:not(.toast) { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+body {
+  font: 17px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+header {
+  position: sticky; top: 0; z-index: 2; background: var(--bg);
+  padding: calc(env(safe-area-inset-top) + 14px) 0 10px;
+}
+.bar { max-width: 680px; margin: 0 auto; padding: 0 20px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.brand-row { display: flex; align-items: baseline; gap: 12px; }
+.brand { font-weight: 600; letter-spacing: .12em; }
+.nav-link { font-size: 13px; color: var(--mute); text-decoration: none; }
+.nav-link:hover { color: var(--ink); }
+.status { font-size: 14px; color: var(--mute); font-variant-numeric: tabular-nums; text-align: right; }
+.status.live { color: var(--red); }
+main { max-width: 680px; margin: 0 auto; padding: 0 20px calc(env(safe-area-inset-bottom) + 160px); }
+.token-box {
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  padding: 16px 18px; margin: 10px 0 18px; display: flex; flex-direction: column; gap: 10px;
+}
+.token-box input {
+  width: 100%; border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+  font: inherit; font-size: 15px; padding: 9px 12px; border-radius: 10px;
+}
+.current {
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  padding: 14px 18px 12px; margin: 4px 0 18px;
+}
+.current .text { max-height: 52vh; overflow-y: auto; white-space: pre-wrap; word-break: break-word; margin: 4px 0 10px; }
+.current .text:empty::before { content: "说吧，字会出现在这里。"; color: var(--mute); }
+.par { color: var(--mute); }
+.edit {
+  display: block; width: 100%; border: 0; padding: 0; margin: 4px 0 10px; background: transparent; color: inherit;
+  font: inherit; line-height: inherit; resize: none; overflow: hidden; outline: none; border-radius: 0;
+  -webkit-appearance: none; appearance: none;
+}
+.edit:focus { box-shadow: 0 1px 0 var(--line); }
+.edit[hidden], .text[hidden] { display: none; }
+body.editing .dock { display: none; }
+.meta { font-size: 13px; color: var(--mute); display: flex; flex-wrap: wrap; gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.meta .tag { color: var(--red); }
+.row { display: flex; gap: 8px; }
+button.ghost {
+  appearance: none; -webkit-appearance: none; border: 1px solid var(--line); background: transparent; color: var(--ink);
+  font: inherit; font-size: 14px; line-height: 1; padding: 9px 16px; border-radius: 999px; cursor: pointer;
+}
+button.ghost:active { background: var(--line); }
+.intro { color: var(--mute); font-size: 15px; margin: 6px 0 18px; }
+.group { font-size: 13px; color: var(--mute); letter-spacing: .1em; margin: 18px 0 2px; font-weight: 500; }
+ol { list-style: none; margin: 0; padding: 0; }
+.item { border-top: 1px solid var(--line); padding: 14px 0 12px; }
+.item .body { margin: 4px 0 10px; white-space: pre-wrap; word-break: break-word; cursor: pointer; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.dock {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
+  padding: 18px 20px calc(env(safe-area-inset-bottom) + 14px);
+  background: linear-gradient(to top, var(--bg) 72%, rgba(0, 0, 0, 0));
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+}
+.rec {
+  width: 78px; height: 78px; border-radius: 50%; border: 3px solid var(--ink); background: var(--bg);
+  display: grid; place-items: center; padding: 0; cursor: pointer;
+  box-shadow: 0 0 0 calc(var(--lvl, 0) * 14px) var(--red-soft); transition: box-shadow .12s, border-color .18s;
+  -webkit-tap-highlight-color: transparent;
+}
+.rec .dot { width: 58px; height: 58px; border-radius: 50%; background: var(--red); transition: width .18s, height .18s, border-radius .18s, opacity .18s; }
+.rec.on { border-color: var(--red); }
+.rec.on .dot { width: 28px; height: 28px; border-radius: 6px; }
+.rec.busy .dot { width: 28px; height: 28px; border-radius: 6px; opacity: .35; }
+.hint { font-size: 13px; color: var(--mute); min-height: 1.5em; text-align: center; }
+.toast {
+  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 136px); transform: translateX(-50%);
+  background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px; font-size: 15px; z-index: 4;
+  white-space: nowrap; transition: opacity .2s;
+}
+.toast[hidden] { display: block; opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand-row">
+      <div class="brand">口述</div>
+      <a class="nav-link" href="../">控制台</a>
+    </div>
+    <div id="status" class="status"></div>
+  </div>
+</header>
+<main>
+  <form id="tokenBox" class="token-box" hidden>
+    <div style="font-size:14px;color:var(--mute)">粘贴口述口令（或管理口令），只需输入一次：</div>
+    <div class="row">
+      <input id="tokenInput" type="password" placeholder="粘贴口令">
+      <button class="ghost" type="submit">保存</button>
+    </div>
+  </form>
+  <section id="current" class="current" hidden>
+    <div id="curMeta" class="meta"></div>
+    <div id="curText" class="text"></div>
+    <textarea id="curEdit" class="edit" rows="2" hidden spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    <div class="row"><button id="copyCur" class="ghost" type="button">复制这段</button></div>
+  </section>
+  <p id="intro" class="intro">点下面的按钮开始说，说多久都行；再点一下结束，整段自动复制。<br>电脑上打开同一个地址，这里说过的每一段都能点复制。</p>
+  <div id="history"></div>
+</main>
+<footer class="dock">
+  <button id="rec" class="rec" type="button" aria-label="开始"><span class="dot"></span></button>
+  <div id="hint" class="hint">点一下开始</div>
+</footer>
+<div id="toast" class="toast" hidden></div>
+<script>
+(() => {
+  const qs = new URLSearchParams(location.search);
+  let token = qs.get('k') || qs.get('token') || '';
+  let requireAuth = false;
+  try {
+    if (token) localStorage.setItem('talk.k', token);
+    else token = localStorage.getItem('talk.k') || localStorage.getItem('voicelog.admin') || '';
+  } catch (e) {}
+  const base = location.pathname.replace(/[^/]*$/, '');
+  const rootBase = base.replace(/talk\/$/, '');
+  const getWsUrl = () => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + base + 'ws?token=' + encodeURIComponent(token);
+  const getAuthed = () => ({ headers: token ? { Authorization: 'Bearer ' + token } : {}, cache: 'no-store' });
+
+  const $ = (id) => document.getElementById(id);
+  const el = { status: $('status'), current: $('current'), curMeta: $('curMeta'), curText: $('curText'), curEdit: $('curEdit'), copyCur: $('copyCur'),
+    intro: $('intro'), history: $('history'), rec: $('rec'), hint: $('hint'), toast: $('toast'), tokenBox: $('tokenBox'), tokenInput: $('tokenInput') };
+
+  const S = {
+    mode: 'idle', session: '', finals: [], partial: '', text: '',
+    queue: [], ws: null, retry: 0, retryTimer: null,
+    ctx: null, stream: null, node: null, audioStopped: true,
+    startedAt: 0, endedAt: 0, clock: null, wake: null,
+    stopSent: false, gotDone: false, resolveText: null, giveUp: null, late: false,
+    edited: false,
+  };
+  const QUEUE_MAX = 20 * 60 * 10;
+
+  const fmt = (ms) => {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    const two = (n) => String(n).padStart(2, '0');
+    return h ? `${h}:${two(m)}:${two(r)}` : `${two(m)}:${two(r)}`;
+  };
+  const queuedSec = () => Math.round(S.queue.reduce((n, b) => n + b.byteLength, 0) / 32000);
+
+  function setStatus(text, live = false) {
+    el.status.textContent = text;
+    el.status.classList.toggle('live', live);
+  }
+  let toastTimer = null;
+  function toast(text) {
+    el.toast.textContent = text;
+    el.toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.toast.hidden = true; }, 2400);
+  }
+
+  function render() {
+    el.tokenBox.hidden = !requireAuth || Boolean(token);
+    const online = S.ws && S.ws.readyState === 1 && S.ws.ready;
+    if (S.mode === 'live') {
+      const t = fmt(Date.now() - S.startedAt);
+      if (online) setStatus(`在听 · ${t}`, true);
+      else if (S.queue.length > 5) setStatus(`没网，声音先攒在手机里 · 已攒 ${queuedSec()} 秒`, true);
+      else setStatus(`在连… · ${t}`, true);
+    } else if (S.mode === 'starting') setStatus('在打开话筒…');
+    else if (S.mode === 'stopping') setStatus(S.late ? `网不好，还有 ${queuedSec()} 秒在传…` : '收尾，等最后一句…');
+    el.rec.classList.toggle('on', S.mode === 'live');
+    el.rec.classList.toggle('busy', S.mode === 'starting' || (S.mode === 'stopping' && !S.late));
+    el.rec.setAttribute('aria-label', S.mode === 'live' ? '结束' : '开始');
+    el.hint.textContent = S.mode === 'live' ? '点一下结束，整段自动复制' : S.mode === 'idle' ? '点一下开始' : ' ';
+    if (S.session) {
+      el.current.hidden = false;
+      el.intro.hidden = true;
+      const dur = (S.endedAt || Date.now()) - S.startedAt;
+      const text = S.mode === 'idle' ? S.text : S.finals.join('');
+      el.curMeta.innerHTML = '';
+      const parts = [S.mode === 'idle' ? '刚才这段' : '这一段', fmt(dur), `${text.length} 字`];
+      if (S.mode === 'idle' && text) parts.push(S.edited ? '改过' : '点文字可以改');
+      for (const p of parts) { const s = document.createElement('span'); s.textContent = p; el.curMeta.appendChild(s); }
+      const editing = S.mode === 'idle';
+      el.curText.hidden = editing;
+      el.curEdit.hidden = !editing;
+      if (editing) {
+        if (document.activeElement !== el.curEdit && el.curEdit.value !== text) { el.curEdit.value = text; grow(); }
+        el.copyCur.hidden = !text;
+        return;
+      }
+      const box = el.curText;
+      const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      box.textContent = text;
+      if (S.mode !== 'idle' && S.partial) {
+        const p = document.createElement('span');
+        p.className = 'par';
+        p.textContent = S.partial;
+        box.appendChild(p);
+      }
+      if (atBottom) box.scrollTop = box.scrollHeight;
+      el.copyCur.hidden = !text;
+    }
+  }
+
+  function grow() {
+    el.curEdit.style.height = 'auto';
+    el.curEdit.style.height = el.curEdit.scrollHeight + 'px';
+  }
+  el.curEdit.addEventListener('input', () => {
+    S.text = el.curEdit.value;
+    S.edited = true;
+    grow();
+    render();
+  });
+  el.curEdit.addEventListener('focus', () => document.body.classList.add('editing'));
+  el.curEdit.addEventListener('blur', () => document.body.classList.remove('editing'));
+  window.addEventListener('resize', () => { if (!el.curEdit.hidden) grow(); });
+
+  el.tokenBox.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = el.tokenInput.value.trim();
+    if (!v) return;
+    token = v;
+    try { localStorage.setItem('talk.k', token); } catch {}
+    setStatus('');
+    render();
+    poll();
+  });
+
+  function copyLater(textPromise) {
+    try {
+      if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+        const item = new ClipboardItem({ 'text/plain': textPromise.then((t) => new Blob([t], { type: 'text/plain' })) });
+        return navigator.clipboard.write([item]).then(() => true, () => false);
+      }
+    } catch (e) {}
+    return textPromise.then((t) => navigator.clipboard.writeText(t)).then(() => true, () => false);
+  }
+  function copyNow(text) {
+    if (!text) return;
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.remove();
+      toast(ok ? '已复制' : '复制不了，长按文字手动复制');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => toast('已复制'), fallback);
+    } else fallback();
+  }
+
+  async function keepAwake() {
+    try {
+      if ('wakeLock' in navigator && !S.wake) {
+        S.wake = await navigator.wakeLock.request('screen');
+        S.wake.addEventListener('release', () => { S.wake = null; });
+      }
+    } catch (e) {}
+  }
+  function letSleep() {
+    try { if (S.wake) S.wake.release(); } catch (e) {}
+    S.wake = null;
+  }
+
+  function connect() {
+    clearTimeout(S.retryTimer);
+    if (S.ws && (S.ws.readyState === 0 || S.ws.readyState === 1)) return;
+    const ws = new WebSocket(getWsUrl());
+    ws.binaryType = 'arraybuffer';
+    S.ws = ws;
+    S.stopSent = false;
+    ws.onopen = () => {
+      ws.ready = true;
+      S.retry = 0;
+      ws.send(JSON.stringify({ type: 'start', session: S.session }));
+      pump();
+    };
+    ws.onmessage = (e) => {
+      let m;
+      try { m = JSON.parse(e.data); } catch (err) { return; }
+      if (m.session && m.session !== S.session) return;
+      if (m.type === 'partial') { S.partial = m.text; render(); }
+      else if (m.type === 'final') { S.finals.push(m.text); S.partial = ''; render(); }
+      else if (m.type === 'error') { toast(m.detail || '语音识别出错'); setStatus(m.detail || '识别出错', true); }
+      else if (m.type === 'done') { S.gotDone = true; finish(); }
+    };
+    ws.onclose = () => {
+      if (S.ws === ws) S.ws = null;
+      if (S.mode === 'live' || S.mode === 'stopping') {
+        S.retry += 1;
+        S.retryTimer = setTimeout(connect, Math.min(2000, 400 * 2 ** Math.min(S.retry, 3)));
+      }
+      render();
+    };
+    ws.onerror = () => {};
+  }
+
+  function pump() {
+    const ws = S.ws;
+    if (!ws || ws.readyState !== 1 || !ws.ready) return;
+    while (S.queue.length && ws.bufferedAmount < 512 * 1024) ws.send(S.queue.shift());
+    if (S.queue.length) { setTimeout(pump, 60); return; }
+    if (S.mode === 'stopping' && S.audioStopped && !S.stopSent) {
+      ws.send(JSON.stringify({ type: 'stop' }));
+      S.stopSent = true;
+    }
+  }
+
+  function onPcm({ pcm, peak }) {
+    S.queue.push(pcm);
+    if (S.queue.length > QUEUE_MAX) S.queue.shift();
+    el.rec.style.setProperty('--lvl', Math.min(1, peak * 3).toFixed(2));
+    pump();
+  }
+  function stopAudio() {
+    try { if (S.stream) S.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    try { if (S.ctx) S.ctx.close(); } catch (e) {}
+    S.stream = null; S.ctx = null; S.node = null; S.audioStopped = true;
+    el.rec.style.setProperty('--lvl', 0);
+  }
+
+  async function start() {
+    if (requireAuth && !token) { el.tokenBox.hidden = false; setStatus('请先输入口令'); return; }
+    if (S.mode === 'stopping') {
+      S.queue = [];
+      if (S.resolveText) S.resolveText(S.finals.join(''));
+      if (S.ws) { try { S.ws.close(); } catch (e) {} }
+    }
+    S.mode = 'starting';
+    S.session = new Date(Date.now() + 8 * 3600e3).toISOString().replace(/[-:T]/g, '').slice(0, 14) + Math.random().toString(36).slice(2, 6);
+    S.finals = []; S.partial = ''; S.text = ''; S.queue = []; S.gotDone = false; S.late = false; S.endedAt = 0; S.edited = false;
+    el.curEdit.value = '';
+    S.startedAt = Date.now();
+    render();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    let ctx;
+    try { ctx = new AC(); ctx.resume(); } catch (e) { S.mode = 'idle'; setStatus('这个浏览器不支持录音'); render(); return; }
+    S.ctx = ctx;
+    S.audioStopped = false;
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('HTTPS_REQUIRED');
+      S.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      await ctx.audioWorklet.addModule(base + 'worklet.js');
+      if (ctx.state !== 'running') await ctx.resume();
+      const src = ctx.createMediaStreamSource(S.stream);
+      const node = new AudioWorkletNode(ctx, 'pcm16k');
+      const silent = ctx.createGain();
+      silent.gain.value = 0;
+      src.connect(node);
+      node.connect(silent);
+      silent.connect(ctx.destination);
+      node.port.onmessage = (e) => onPcm(e.data);
+      S.node = node;
+      const track = S.stream.getAudioTracks()[0];
+      track.addEventListener('ended', () => { if (S.mode === 'live') stop(true); });
+      track.addEventListener('mute', () => { if (S.mode === 'live') setStatus('话筒被系统停了（锁屏或切走了），已说的都存着', true); });
+    } catch (err) {
+      stopAudio(); S.mode = 'idle'; S.session = ''; el.current.hidden = true; el.intro.hidden = false;
+      const why = err?.message === 'HTTPS_REQUIRED'
+        ? '浏览器限制非 localhost 必须用 HTTPS 才能开话筒'
+        : err?.name === 'NotAllowedError' ? '没给话筒权限'
+        : err?.name === 'NotFoundError' ? '这台设备没有话筒' : '话筒打不开';
+      setStatus(why);
+      render();
+      return;
+    }
+    S.mode = 'live';
+    S.startedAt = Date.now();
+    keepAwake();
+    connect();
+    clearInterval(S.clock);
+    S.clock = setInterval(render, 500);
+    render();
+    renderHistory();
+  }
+
+  function stop(auto) {
+    if (S.mode !== 'live') return;
+    S.mode = 'stopping';
+    S.endedAt = Date.now();
+    const textPromise = new Promise((resolve) => { S.resolveText = resolve; });
+    const copied = auto ? Promise.resolve(false) : copyLater(textPromise);
+    Promise.all([textPromise, copied]).then(([t, ok]) => {
+      S.text = t;
+      if (!t) setStatus('没听到说话');
+      else if (ok) { toast('已复制，去粘贴吧'); setStatus(S.late ? '已复制（还有几句在传）' : '已复制'); }
+      else setStatus(auto ? '话筒停了 · 点「复制这段」' : '点「复制这段」');
+      render();
+    });
+    try { if (S.node) S.node.port.postMessage('flush'); } catch (e) {}
+    setTimeout(() => { stopAudio(); pump(); }, 200);
+    if (!S.ws) connect();
+    clearTimeout(S.giveUp);
+    S.giveUp = setTimeout(() => {
+      if (S.mode !== 'stopping' || S.gotDone) return;
+      S.late = true;
+      if (S.resolveText) { S.resolveText(S.finals.join('')); S.resolveText = null; }
+      render();
+    }, 25000);
+    letSleep();
+    render();
+  }
+
+  async function finish() {
+    if (S.mode !== 'stopping') return;
+    clearTimeout(S.giveUp);
+    let text = S.finals.join('');
+    try {
+      const r = await fetch(base + 'sessions?session=' + encodeURIComponent(S.session), getAuthed());
+      const j = await r.json();
+      const s = j.sessions && j.sessions[0];
+      if (s && s.text.length >= text.length) text = s.text;
+    } catch (e) {}
+    const wasLate = S.late;
+    S.mode = 'idle'; S.late = false;
+    clearInterval(S.clock);
+    try { if (S.ws) S.ws.close(); } catch (e) {}
+    if (S.resolveText) { S.resolveText(text); S.resolveText = null; }
+    else if (!S.edited) {
+      S.text = text;
+      if (wasLate) setStatus('补齐了 · 点「复制这段」拿全的');
+    } else if (wasLate) setStatus('后面又补上几句，你改过了，没覆盖');
+    render();
+    poll();
+  }
+
+  el.rec.addEventListener('click', () => {
+    if (S.mode === 'live') stop(false);
+    else if (S.mode === 'idle' || (S.mode === 'stopping' && S.late)) start();
+  });
+  el.copyCur.addEventListener('click', () => copyNow(S.mode === 'idle' ? S.text : S.finals.join('')));
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (S.mode === 'live') {
+      keepAwake();
+      if (S.ctx && S.ctx.state !== 'running') S.ctx.resume().catch(() => {});
+      if (!S.ws) connect();
+    }
+    poll();
+  });
+
+  let lastList = [];
+  let lastKey = '';
+  const open = new Set();
+  function renderHistory() {
+    const list = lastList.filter((s) => s.session !== S.session);
+    const key = JSON.stringify(list.map((s) => [s.session, s.text.length, s.end, !!s.live])) + [...open].join();
+    if (key === lastKey) return;
+    lastKey = key;
+    el.history.innerHTML = '';
+    const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 16 * 3600e3).toISOString().slice(0, 10);
+    let group = '';
+    for (const s of list) {
+      const day = s.start.slice(0, 10);
+      const g = day === today ? '今天' : day === yesterday ? '昨天' : `${+day.slice(5, 7)} 月 ${+day.slice(8, 10)} 日`;
+      if (g !== group) {
+        group = g;
+        const h = document.createElement('div');
+        h.className = 'group';
+        h.textContent = g;
+        el.history.appendChild(h);
+      }
+      const li = document.createElement('div');
+      li.className = 'item';
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const mins = Math.round((Date.parse(s.end) - Date.parse(s.start)) / 60000);
+      const bits = [s.start.slice(11, 16), mins < 1 ? '不到 1 分钟' : `${mins} 分钟`, `${s.text.length} 字`];
+      for (const b of bits) { const sp = document.createElement('span'); sp.textContent = b; meta.appendChild(sp); }
+      if (s.live) { const sp = document.createElement('span'); sp.className = 'tag'; sp.textContent = '正在说'; meta.appendChild(sp); }
+      const body = document.createElement('div');
+      body.className = 'body' + (open.has(s.session) ? '' : ' clamp');
+      body.textContent = s.text;
+      body.addEventListener('click', () => {
+        if (open.has(s.session)) open.delete(s.session); else open.add(s.session);
+        lastKey = '';
+        renderHistory();
+      });
+      const row = document.createElement('div');
+      row.className = 'row';
+      const btn = document.createElement('button');
+      btn.className = 'ghost';
+      btn.type = 'button';
+      btn.textContent = '复制';
+      btn.addEventListener('click', () => copyNow(s.text));
+      row.appendChild(btn);
+      li.append(meta, body, row);
+      el.history.appendChild(li);
+    }
+    el.intro.hidden = !!S.session || list.length > 0;
+  }
+
+  async function poll() {
+    if ((requireAuth && !token) || document.visibilityState !== 'visible') return;
+    try {
+      const r = await fetch(base + 'sessions?days=2', getAuthed());
+      if (r.status === 401) { requireAuth = true; setStatus('请输入口令'); token = ''; render(); return; }
+      const j = await r.json();
+      lastList = j.sessions || [];
+      if (S.mode === 'idle' && S.session) {
+        const mine = lastList.find((s) => s.session === S.session);
+        if (mine && !S.edited && mine.text.length > S.text.length) { S.text = mine.text; render(); }
+      }
+      renderHistory();
+    } catch (e) {}
+  }
+
+  fetch(rootBase + 'api/bootstrap', { cache: 'no-store' })
+    .then((r) => r.json())
+    .then((j) => { requireAuth = Boolean(j.requireAuth); render(); poll(); })
+    .catch(() => { render(); poll(); });
+  setInterval(poll, 3000);
+})();
+</script>
+</body>
+</html>

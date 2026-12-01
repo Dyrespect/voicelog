@@ -66,6 +66,29 @@ float VuAng(float db) {
     return kVuTable[6][1];
 }
 
+// 顶栏和电脑名字用的等宽字只有 ASCII。间隔号（I·STAR）画成点，别的非 ASCII 丢掉。
+size_t FillAscii(const std::string& raw, char* out, size_t cap) {
+    size_t n = 0;
+    if (cap == 0) return 0;
+    for (size_t i = 0; i < raw.size() && n + 1 < cap;) {
+        const unsigned char c = (unsigned char)raw[i];
+        if (c == 0xC2 && i + 1 < raw.size() && (unsigned char)raw[i + 1] == 0xB7) {
+            out[n++] = '.';
+            i += 2;
+        } else if (c >= 0x20 && c <= 0x7E) {
+            out[n++] = (char)c;
+            i += 1;
+        } else if (c < 0x80) {
+            i += 1;
+        } else {
+            i += 1;
+            while (i < raw.size() && ((unsigned char)raw[i] & 0xC0) == 0x80) i += 1;
+        }
+    }
+    out[n] = 0;
+    return n;
+}
+
 lv_obj_t* Label(lv_obj_t* parent, const lv_font_t* font, lv_color_t color) {
     lv_obj_t* label = lv_label_create(parent);
     lv_obj_set_style_text_font(label, font, 0);
@@ -199,6 +222,12 @@ void VoicelogScreen::Create() {
     line_text_ = Label(screen_, &vl_mono10b, kDim);
     lv_label_set_text(line_text_, "LINE");
     AtBaseline(line_text_, 139, 15);
+    // 顶栏中间写连上的网络。这一档字只有 ASCII，长名字在 LINE 前面截断。
+    ssid_ = Label(screen_, &vl_mono10b, kCream);
+    lv_obj_set_width(ssid_, 66);
+    lv_label_set_long_mode(ssid_, LV_LABEL_LONG_CLIP);
+    AtBaseline(ssid_, 64, 15);
+    Show(ssid_, false);
     pct_ = Label(screen_, &vl_mono10b, kCream);
     lv_obj_set_width(pct_, 40);
     lv_obj_set_style_text_align(pct_, LV_TEXT_ALIGN_RIGHT, 0);
@@ -464,7 +493,7 @@ void VoicelogScreen::SetCaption(const VoicelogView& v) {
         Show(kv_val_[i], false);
     }
     Show(caption_, true);
-    // 戴敬力 10-15：出现就直接显示，消失要渐隐；没说完的那句会被纠正替换。12 秒没新字就 1.5 秒淡出
+    // 陈默 10-15：出现就直接显示，消失要渐隐；没说完的那句会被纠正替换。12 秒没新字就 1.5 秒淡出
     const std::string fin = NoHash(v.live_final);
     const std::string part = NoHash(v.live_partial);
     if (fin.empty() && part.empty()) {
@@ -555,7 +584,7 @@ bool VoicelogScreen::Update(Display* display, const VoicelogView& v) {
         lv_screen_load(screen_);
         showing_ours_ = true;
     }
-    // 熄屏时什么都不画（戴敬力 10-17 要省电：背光关了以后还在一秒刷四次屏）；亮屏后下一次（≤250ms）整屏跟上
+    // 熄屏时什么都不画（陈默 10-17 要省电：背光关了以后还在一秒刷四次屏）；亮屏后下一次（≤250ms）整屏跟上
     if (!v.screen_on) {
         lv_timer_pause(timer_);
         return false;
@@ -595,10 +624,10 @@ bool VoicelogScreen::Update(Display* display, const VoicelogView& v) {
         case kSleep: word = "SLEEP"; break;
         case kSetup: word = "SETUP"; break;
         case kUpgrade: word = "UPDATE"; break;
-        default: word = rec_on ? "REC" : "STOP"; break;
+        default: word = v.mic ? "MIC" : (rec_on ? "REC" : "STOP"); break;
     }
     SetText(word_, word);
-    lv_obj_set_style_text_color(word_, rec_on ? kCream : kDim, 0);
+    lv_obj_set_style_text_color(word_, (v.mic ? v.recording : rec_on) ? kCream : kDim, 0);
     Show(lamp_, mode != kBoot);
     if (rec_on != lamp_on_) {
         lamp_on_ = rec_on;
@@ -609,12 +638,20 @@ bool VoicelogScreen::Update(Display* display, const VoicelogView& v) {
     Show(line_dot_, show_line);
     Show(line_text_, show_line);
     if (show_line) {
-        bool filled = v.online;
-        if (v.wifi_connected && (!v.online || v.backlog_sec >= 3)) filled = (ms / 500) % 2 == 0;
+        // 话筒不连云端日记，这个点表示 WiFi 在不在。录音机仍是和服务器的通道。
+        SetText(line_text_, v.mic ? "WIFI" : "LINE");
+        bool filled = v.mic ? v.wifi_connected : v.online;
+        if (!v.mic && v.wifi_connected && (!v.online || v.backlog_sec >= 3)) filled = (ms / 500) % 2 == 0;
         if (!v.wifi_connected || mode == kSetup) filled = false;
         lv_obj_set_style_bg_opa(line_dot_, filled ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(line_dot_, filled ? 0 : 1, 0);
     }
+    // 连上才写名字。字库没有间隔号（I·STAR 那个点），画成普通的点。
+    char ssid_buf[33] = {};
+    const size_t nssid = (show_line && v.wifi_connected) ? FillAscii(v.ssid, ssid_buf, sizeof(ssid_buf)) : 0;
+    const bool show_ssid = nssid > 0 && mode != kUpgrade;
+    Show(ssid_, show_ssid);
+    if (show_ssid) SetText(ssid_, ssid_buf);
     // 电量：数字 + 四格；充电时格子一格格往上走；15% 及以下不充电时变红
     const bool has_bat = v.battery >= 0;
     Show(pct_, has_bat);
@@ -704,10 +741,27 @@ bool VoicelogScreen::Update(Display* display, const VoicelogView& v) {
             SetMenu(v);
             break;
         case kStopped:
+            if (v.mic) {
+                snprintf(buf, sizeof(buf), "单击 %s 接着开", kKey);
+                SetLines("话筒", buf);
+                break;
+            }
             snprintf(buf, sizeof(buf), "单击 %s 接着录", kKey);
             SetLines("已停止", buf);
             break;
         case kRec:
+            if (v.mic) {
+                if (!v.wifi_connected) {
+                    SetLines("话筒", "没连上 WiFi");
+                } else {
+                    char name[33];
+                    const size_t n = FillAscii(v.mac, name, sizeof(name));
+                    if (v.mac_on && n > 0) SetLines(name, "正在送");
+                    else if (n > 0) SetLines(name, "不在");
+                    else SetLines("话筒", "电脑不在");
+                }
+                break;
+            }
             if (!v.wifi_connected) {
                 snprintf(buf, sizeof(buf), "已存 %u:%02u", mm, ss);
                 SetLines("没网，先存在机器里", buf);

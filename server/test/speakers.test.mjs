@@ -40,16 +40,16 @@ test('隔了 5 分钟，没登记的人重新从说话人2编号', () => {
 });
 
 test('登记的声纹带名字也能认，空档之后还是我', () => {
-  const book = createSpeakerBook({ embed, enrolled: () => ({ 我: { v: axis(5), name: '戴敬力' } }) });
+  const book = createSpeakerBook({ embed, enrolled: () => ({ 我: { v: axis(5), name: '陈默' } }) });
   assert.equal(book.identify(pcmOf(5, 2), 1_000), '我');
   assert.equal(book.identify(pcmOf(5, 2), 1_000 + 6 * 60 * 1000), '我');
 });
 
 test('从自我介绍里抽出名字；名单永远有我和新增', () => {
-  assert.equal(guessName('我是戴敬力，戴帽子的戴'), '戴敬力');
+  assert.equal(guessName('我是陈默，沉默的默'), '陈默');
   assert.equal(guessName('我叫小红'), '小红');
   assert.equal(guessName('今天天气不错'), '');
-  assert.equal(cleanName('我是戴敬力'), '戴敬力');
+  assert.equal(cleanName('我是陈默'), '陈默');
   assert.equal(cleanName('新增'), '');
   assert.equal(cleanName(''), '');
   const prints = loadPrints({ 我: [1, 0], 小红: { v: [0, 1], name: '小红' } });

@@ -6,7 +6,7 @@
 // - 传：单独一个任务（UplinkTask）负责开通道、断了每 5 秒重连、把队列从旧到新发出去，发成功才出队。
 //   网络卡住只卡这个任务，不影响录音、按键、屏幕。
 // - 每 30 秒报一次状态（电量、信号、队列里攒了多少、丢了多少），服务端放进 /voice/health。
-// 服务端：~/Desktop/随身录音/server（/voice/xiaozhi/ota/、/voice/xiaozhi/ws），按开机毫秒 + hello 里的 boot_ms 换算真实时间。
+// 服务端：server/（/voice/xiaozhi/ota/、/voice/xiaozhi/ws），按开机毫秒 + hello 里的 boot_ms 换算真实时间。
 #ifndef VOICELOG_H
 #define VOICELOG_H
 
@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -42,8 +43,8 @@ public:
 
     bool IsRecording() const { return recording_.load(); }
     /**
-     * 声纹页（戴敬力 10-17）：双击 BOOT 进入，能看到登记过的人。音量 − / + 上下选，单击录 15 秒，到点自己停。
-     * 再双击退出。退出后录音开关还是进来之前那样。选「我」再说“我是戴敬力”，名字记在“我”上。
+     * 声纹页（陈默 10-17）：双击 BOOT 进入，能看到登记过的人。音量 − / + 上下选，单击录 15 秒，到点自己停。
+     * 再双击退出。退出后录音开关还是进来之前那样。选「我」再说“我是陈默”，名字记在“我”上。
      */
     enum EnrollState { kEnrollNone = 0, kEnrollRecording, kEnrollWaiting, kEnrollOk, kEnrollFail };
     static constexpr int kEnrollSeconds = 15;
@@ -66,13 +67,22 @@ public:
     /** 没有电压读数的板子（正辰 1.54）报电池 ADC 原始平均值 */
     void SetBatteryAdc(int adc) { battery_adc_ = adc; }
 
-    // 省电（戴敬力 10-16：“能多用一会儿是一会儿”；30 秒“比较合理，不然点亮屏幕的时候体验可能会很差”）：
-    // 用电池、屏幕熄着时 WiFi 整个关掉，攒 30 秒再连上传完、再关（照 LifeLog 先存后传）；
-    // 亮屏、插着电、录声纹、没电关机前一直连着，跟以前一样实时。板子告诉这边屏幕和插电的状态
+    // 屏幕默认一直亮、实时连着。音量加单击才熄屏。
+    // 录音机熄屏后走阶段性上传：WiFi 关掉，攒约 30 秒再连上把队列传完再关。插着电也一样，不再因为在充电就一直实时。
+    // 话筒熄屏只关背光，WiFi 留着。声纹、名单、没电关机前照旧一直连着。
     void SetScreenOn(bool on) { screen_on_ = on; }
     void SetPlugged(bool on) { plugged_ = on; }
     /** 攒的都传完了（没电关机前等它） */
     bool Drained() const { return BacklogMs() <= 120; }
+    /**
+     * 两种用法分开（2026-11-06）：录音机把声音送去云端日记；话筒不进那条队列。
+     * 音量加连按两下切换，记在 NVS，关机再开照旧。默认录音机。
+     */
+    enum Use { kRecorder = 0, kMic = 1 };
+    void ToggleUse();
+    bool IsMic() const { return mode_.load() == kMic; }
+    /** 话筒模式下换下一台在局域网里应答的电脑。录音机模式不要调。 */
+    void CycleMac();
     /** A 键：开始 / 停止录音（存进 NVS，关机再开照旧） */
     void SetRecording(bool on);
     bool IsOnline() const { return online_.load(); }
@@ -89,6 +99,9 @@ private:
     Voicelog() = default;
     static void UplinkTaskEntry(void* arg);
     void UplinkTask();
+    static void MicTaskEntry(void* arg);
+    void MicTask();
+    void MicFeed(const uint8_t* data, size_t n);
     void SendStatus(Protocol* protocol);
     void UpdateDisplay();
 
@@ -134,6 +147,21 @@ private:
     std::atomic<bool> power_off_{false};
     std::atomic<bool> screen_on_{true};
     std::atomic<bool> plugged_{false};
+    std::atomic<int> mode_{kRecorder};
+    // 话筒：局域网里找 Mac 上的接收程序，把 Opus 送过去，不进云端日记。
+    struct MicHost {
+        std::string name;
+        uint32_t ip = 0;
+        uint16_t port = 0;
+        int64_t seen_ms = 0;
+    };
+    std::mutex mic_mu_;
+    std::deque<std::vector<uint8_t>> mic_q_;
+    std::vector<MicHost> hosts_;
+    std::string mac_saved_;
+    std::string mac_shown_;
+    bool mac_on_ = false;
+    std::atomic<int> mic_epoch_{0};
     bool WantLive() const;
     std::atomic<int> battery_mv_{-1};
     std::atomic<int> battery_adc_{-1};

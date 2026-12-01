@@ -1,5 +1,5 @@
 // 随身录音的屏幕（CONFIG_VOICELOG_MODE）：240×240，取代小智的界面。
-// 设计稿在随身录音仓库 design/：录音中一屏_定稿.html、各状态屏_初稿.html（戴敬力 10-17 定）。
+// 设计稿在随身录音仓库 design/：录音中一屏_定稿.html、各状态屏_初稿.html（陈默 10-17 定）。
 //
 //   ● REC                 ● LINE  93% ▮▮▮▮
 //   ┌──────── 磁带（插画，转轴在转）────────┐
@@ -9,7 +9,7 @@
 //
 // 磁带、转轴、灯、VU 刻度、计数器滚轮都是设计稿按像素导出来的图（ui/vl_img_*.c）；
 // 字体是自己转的（ui/vl_*.c）：宋体 15/13（中文）、IBM Plex Mono（英文和数字）、Caveat（标签上手写的日期）。
-// 零件不加框（戴敬力 10-17：“你为什么总想着把它框起来”）；状态字最多两行，一行正常一行暗。
+// 零件不加框（陈默 10-17：“你为什么总想着把它框起来”）；状态字最多两行，一行正常一行暗。
 // 转轴、指针、峰值灯由 LVGL 定时器 30ms 一帧地动；状态由上传任务 250ms 一次推过来。
 #ifndef VOICELOG_SCREEN_H
 #define VOICELOG_SCREEN_H
@@ -30,9 +30,13 @@ struct VoicelogMenuRow {
 struct VoicelogView {
     bool booting = false;          // 刚开机那两三秒
     bool screen_on = true;         // 屏幕亮着才让东西动（熄屏时不费电画）
+    bool mic = false;              // 话筒：不进云端日记。录音机才上传
     bool recording = true;
     bool online = false;           // 和服务器的通道开着
     bool wifi_connected = false;
+    std::string ssid;              // 连上的网络名字。空的就是没连上
+    std::string mac;               // 话筒要送去的电脑。空的就是还没发现
+    bool mac_on = false;           // 和那台电脑的通道开着
     bool config_mode = false;      // 正在联网设置
     int upgrade_pct = -1;          // 升级下载进度（真实的：已下 / 总大小），-1 = 没在升级
     std::string upgrade_to;        // 要升到的版本
@@ -95,6 +99,7 @@ private:
     lv_obj_t* word_ = nullptr;
     lv_obj_t* line_dot_ = nullptr;
     lv_obj_t* line_text_ = nullptr;
+    lv_obj_t* ssid_ = nullptr;     // 顶栏中间：正在用的 Wi-Fi 名字
     lv_obj_t* pct_ = nullptr;
     lv_obj_t* bars_[4] = {};
     // 磁带

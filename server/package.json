@@ -8,7 +8,9 @@
   "scripts": {
     "start": "node src/server.mjs",
     "pull": "node pull.mjs",
-    "test": "node --test test/convs.test.mjs test/adpcm.test.mjs test/gate.test.mjs test/speakers.test.mjs test/printsStore.test.mjs test/xiaozhi.test.mjs test/vad.test.mjs",
+    "hotwords": "node hotwords.mjs",
+    "download-models": "node scripts/download-models.mjs",
+    "test": "node --test test/convs.test.mjs test/adpcm.test.mjs test/gate.test.mjs test/speakers.test.mjs test/printsStore.test.mjs test/xiaozhi.test.mjs test/vad.test.mjs test/dictate.test.mjs test/api.test.mjs",
     "backfill": "node backfill-titles.mjs"
   },
   "dependencies": {

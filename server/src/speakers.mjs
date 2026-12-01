@@ -5,38 +5,21 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 
 /**
- * 区分说话人（戴敬力 10-15：“至少区分出来哪些话是我说的，哪些话是第二人、第三人说的”）。
- * 照小智服务端的声纹识别（xinnan-tech/voiceprint-api）用阿里 3D-Speaker CAM++，换成 sherpa-onnx 跑 ONNX 版（28MB），
- * 不用装 PyTorch，上海那台内存够。
- *
- * - 每句定稿后，拿这句的声音（内存里最近 3 分钟，见 xiaozhiSession）算一个 192 维声纹。
- *   登记过的人（余弦 ≥ 0.55）直接算这个人，不跟当场临时编号比谁更像——临时编号是用刚才的话堆出来的，
- *   往往会比 15 秒登记更像，把“我”抢走（10-17：我=0.66、说话人14=0.89，其实都是戴敬力）。
- *   没登记的人只在这一场对话里编号（跟 convs 一样，隔 5 分钟算新的一场），不存下来。
- * - “我”和点名登记的人：声纹页选中后说 15 秒，存成数字和名字（不存声音）。说“我是戴敬力”时，名字记在“我”上。
- * - 太短的句子（< 1 秒）声纹不准，跟前一句同一个人；1–2 秒的只往已有的人上靠（不开新编号，靠不上算“其他人”）。
- * - 一句里有好几个人（来回说得快时识别会把 20 多秒并成一句）：照 WhisperX 的做法，先用 pyannote 分段模型
- *   把这句的声音按“谁在说”切开，每段认是谁，再按每个字的时间把字分给当时在说的人，切成几行（splitBySpeaker）。
+ * 区分说话人：基于 3D-Speaker CAM++（ONNX，约 28MB）+ sherpa-onnx 在本机计算 192 维声纹。
+ * - 登记过的人（余弦 ≥ 0.55）直接命中，不跟当场临时编号抢人。
+ * - 没登记的人只在这一场对话（5 分钟空档分段）里编号，不写库。
+ * - 太短的句子（< 1 秒）声纹不准，沿用前一句说话人；长于 3.5 秒先用 pyannote 按说话人切分。
  */
 const SAMPLE_RATE = 16000;
-/** 登记过的人：同一间屋子、同一支麦，15 秒登记对上后来的话大约 0.58–0.66；别人多在 0.45 以下。0.55 接得住本人、挡得住旁边的人。 */
 export const ENROLLED_SIM = 0.55;
-/** 没登记的人，当场往已有编号上靠。比登记线高一点，免得一句不像就新开一个号。 */
 export const SESSION_SIM = 0.6;
-/** 跟对话分段同一个空档：过了就丢掉这场的临时编号 */
 export const SESSION_GAP_MS = 5 * 60 * 1000;
 const MIN_SEC = 1.0;
-/** 短于这个的不开新编号 */
+/** 认人最多取中间 15 秒，避免超长句子让推理内存池暴涨 */
+const MAX_EMBED_SEC = 15;
 const NEW_PERSON_SEC = 2.0;
-/**
- * 长于这个的句子先做说话人分段。10-15 拿四人对话按长度滑窗测：3 秒以下误切多、切开的少；
- * 3.5 秒一个人的 44 段误切 1、两个人的 8 段切开 4；4 秒 0/40、7/10。误切的两半一般都认回同一个人、并回一行，
- * 所以取 3.5 秒（实测“在超市等你可不可以？可以雨伞拿着。”3.7 秒混了两个人）。
- */
 const SPLIT_SEC = 3.5;
-/** 分句（到逗号句号问号）结尾的标点；“、”不算（“有屏幕、有话筒”是一个人在列举） */
 const CLAUSE_END = /[，。！？；：,.!?;:]$/;
-/** 比这还长、中间没标点的分句不整句投票，还是按字分 */
 const MAX_CLAUSE_MS = 6000;
 
 export function cosine(a, b) {
@@ -73,7 +56,7 @@ function refVec(ref) {
 
 const BAD_NAMES = new Set(['我', '其他人', '说话人', '新增', '主人', '我是', '我叫', '这个', '那个', '什么', '没有', '不是', '自己', '我们', '他们']);
 
-/** 模型或转写里的名字：2–4 个汉字。空的、口头禅、编号都丢掉。 */
+/** 清洗模型或转写里的中文姓名（2–4 个汉字） */
 export function cleanName(raw) {
   let s = String(raw || '').trim().replace(/^[「『"'“\s]+|[」』"'”\s。！？，、]+$/g, '');
   s = s.replace(/^(我是|我叫|这是|叫做|名叫)/, '');
@@ -86,13 +69,12 @@ export function cleanName(raw) {
   return s;
 }
 
-/** 没叫到模型时，从“我是戴敬力，戴帽子的戴”里先抓住名字 */
+/** 没叫到模型时，从“我是陈默，沉默的默”里先抓住名字 */
 export function guessName(text) {
   const m = /我(?:是|叫)\s*([\u4e00-\u9fff]{2,4})/.exec(String(text || ''));
   return m ? cleanName(m[1]) : '';
 }
 
-/** COS 里的声纹。旧文件是 {我: [192 个数]}，新的是 {我: {v, name}}。 */
 export function loadPrints(obj) {
   const out = {};
   for (const [id, raw] of Object.entries(obj || {})) {
@@ -120,11 +102,15 @@ export function peoplePayload(prints) {
   return list;
 }
 
-/** 16 位 PCM → 声纹。extractor 由调用方给（测试里可以换成假的） */
 export function createEmbedder(modelPath) {
   const sherpa = require('sherpa-onnx-node');
   const extractor = new sherpa.SpeakerEmbeddingExtractor({ model: modelPath, numThreads: 1, debug: false });
   return (pcm) => {
+    const max = MAX_EMBED_SEC * SAMPLE_RATE * 2;
+    if (pcm.length > max) {
+      const from = Math.floor((pcm.length - max) / 4) * 2;
+      pcm = pcm.subarray(from, from + max);
+    }
     const n = pcm.length / 2;
     const samples = new Float32Array(n);
     for (let i = 0; i < n; i += 1) samples[i] = pcm.readInt16LE(i * 2) / 32768;
@@ -134,15 +120,11 @@ export function createEmbedder(modelPath) {
   };
 }
 
-/**
- * 一场对话里的说话人。enrolled：{名字: 声纹}，只读，不用当场的话去改它。
- * identify(pcm, atMs) → 名字。atMs 跟上一句隔过 sessionGapMs，临时编号清掉重来。
- */
 export function createSpeakerBook({
   embed, enrolled = () => ({}), threshold = SESSION_SIM, enrolledThreshold = ENROLLED_SIM,
   sessionGapMs = SESSION_GAP_MS, log = null,
 }) {
-  const people = []; // { name, centroid, count } 只活在这一场
+  const people = [];
   let last = '';
   let lastMs = 0;
   return {
@@ -162,7 +144,6 @@ export function createSpeakerBook({
 
       let best = '';
       let bestSim = -1;
-      // 过了登记线就认这个人。不跟临时编号抢：临时编号是用他刚才的话平均出来的，数字总会更高。
       for (const [name, vec] of enrolledEntries) {
         const sim = cosine(v, vec);
         if (sim >= enrolledThreshold && sim > bestSim) { best = name; bestSim = sim; }
@@ -172,7 +153,6 @@ export function createSpeakerBook({
           const sim = cosine(v, p.centroid);
           if (sim >= threshold && sim > bestSim) { best = p.name; bestSim = sim; }
         }
-        // 短句子：门槛放低一点往已有的人上靠，靠不上算“其他人”，不开新编号（10-15：一句“好吧”多出一个说话人）
         if (!best && shortOne) {
           const relaxed = threshold - 0.1;
           const enrolledRelaxed = Math.min(enrolledThreshold, relaxed);
@@ -188,11 +168,10 @@ export function createSpeakerBook({
         }
         const hit = people.find((p) => p.name === best);
         if (hit && !shortOne) {
-          // 只挪临时编号。登记的声纹不跟着当天的话漂。
           hit.centroid = mean([hit.centroid, hit.centroid, hit.centroid, v]);
           hit.count += 1;
         } else if (!best) {
-          best = `说话人${people.length + 2}`; // “我”占 1 号，别人从 2 开始
+          best = `说话人${people.length + 2}`;
           people.push({ name: best, centroid: v, count: 1 });
         }
       }
@@ -212,13 +191,11 @@ export function createSpeakerBook({
 
 export const DEFAULT_MODEL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'models', 'campplus_zh.onnx');
 
-/** pyannote 分段 + CAM++：一段声音里“几点到几点是第几个人”（这一段里的编号，不是全天的） */
 export function createDiarizer({ segmentationModel, embeddingModel }) {
   const sherpa = require('sherpa-onnx-node');
   const sd = new sherpa.OfflineSpeakerDiarization({
     segmentation: { pyannote: { model: segmentationModel, windowShiftRatio: 0.5 }, numThreads: 2 },
     embedding: { model: embeddingModel, numThreads: 2 },
-    // 10-15 拿 sherpa 自带的四人对话测：步长 0.5、阈值 0.7，57 秒 1.3 秒算完，四个人分对
     clustering: { numClusters: -1, threshold: 0.7 },
     minDurationOn: 0.3,
     minDurationOff: 0.5,
@@ -231,10 +208,6 @@ export function createDiarizer({ segmentationModel, embeddingModel }) {
   };
 }
 
-/**
- * 把一句按说话人切成几行。sentence：{ startMs, endMs, text, words: [{startMs, endMs, text}] }；
- * pcm/pcmStartMs：这句的声音和它第一个采样的时间。返回 [{ startMs, endMs, text, speaker }]。
- */
 export function splitBySpeaker({ sentence, pcm, pcmStartMs, book, diarize }) {
   const whole = () => [{ startMs: sentence.startMs, endMs: sentence.endMs, text: sentence.text, speaker: book.identify(pcm, sentence.startMs) }];
   const durSec = pcm.length / 2 / SAMPLE_RATE;
@@ -243,13 +216,11 @@ export function splitBySpeaker({ sentence, pcm, pcmStartMs, book, diarize }) {
   const locals = [...new Set(segs.map((x) => x.speaker))];
   if (locals.length <= 1) return whole();
 
-  // 每个“这一段里的人”的声音拼起来认是谁（全天编号）
   const nameOf = new Map();
   for (const k of locals) {
     const parts = segs.filter((x) => x.speaker === k).map((x) => pcm.subarray(Math.floor(x.start * SAMPLE_RATE) * 2, Math.floor(x.end * SAMPLE_RATE) * 2));
     nameOf.set(k, book.identify(Buffer.concat(parts), sentence.startMs));
   }
-  // 每个字给重叠最多的那段的人；哪段都不挨着就给离得最近的
   const who = sentence.words.map((w) => {
     const a = (w.startMs - pcmStartMs) / 1000;
     const b = (w.endMs - pcmStartMs) / 1000;
@@ -262,8 +233,6 @@ export function splitBySpeaker({ sentence, pcm, pcmStartMs, book, diarize }) {
     }
     return nameOf.get(best.speaker);
   });
-  // 一个分句只给一个人：这句里谁说得最久给谁（照 whisper-diarization 按标点重新对齐）。
-  // 分段和字时间都有零点几秒误差，直接按字切会切在词中间（10-15 实测“伴读机器 / 人我最后打算用的”“我先跟你说 / 话，”）
   const words = sentence.words;
   let from = 0;
   words.forEach((w, i) => {
@@ -276,7 +245,6 @@ export function splitBySpeaker({ sentence, pcm, pcmStartMs, book, diarize }) {
     }
     from = i + 1;
   });
-  // 连着是同一个人的字并成一行
   const out = [];
   sentence.words.forEach((w, i) => {
     const last = out[out.length - 1];
@@ -292,7 +260,6 @@ export function splitBySpeaker({ sentence, pcm, pcmStartMs, book, diarize }) {
 
 export const DEFAULT_SEGMENTATION_MODEL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'models', 'segmentation.onnx');
 
-/** 屏幕上的短名字：“说话人2”→“二号”，“其他人”→“其他”，“我”不变 */
 export function shortWho(speaker) {
   if (!speaker) return '';
   const m = /^说话人(\d+)$/.exec(speaker);

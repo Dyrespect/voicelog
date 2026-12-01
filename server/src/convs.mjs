@@ -1,7 +1,7 @@
 import { beijingDate, beijingIso, createDayFile } from './daylog.mjs';
 
 /**
- * 把句子分成一段段对话，每段起个小标题，方便以后按标题找（戴敬力 2026-10-15）。
+ * 把句子分成一段段对话，每段起个小标题，方便以后按标题找。
  * - 一段对话 = 同一台板子、前后两句隔不到 5 分钟的一串句子。
  * - 对话凑够 1 分钟（或 10 句）时，拿开头这 1 分钟请小模型起标题和一句话说明；
  *   不到 1 分钟就结束的，结束时再起。每段只调一次模型。
@@ -19,14 +19,27 @@ const SYSTEM = `下面是一段日常对话录音转写的开头，可能有识�
 要求：标题不超过 12 个字，写具体的人、事、地点，不写“关于”“讨论”“对话”这类空词；一句话说明不超过 30 个字；照原话的意思，不编没出现的内容。
 只输出 JSON：{"title":"…","summary":"…"}`;
 
-/** 百炼兼容接口，写法照 LineHere server/src/modules/speech/speech.tidy.ts */
-export function createTitler({ apiKey, model }) {
+function chatEndpoint(baseUrl) {
+  const b = String(baseUrl || 'https://dashscope.aliyuncs.com/compatible-mode/v1').replace(/\/+$/, '');
+  return b.endsWith('/chat/completions') ? b : `${b}/chat/completions`;
+}
+
+/** 通用 OpenAI 兼容起标题接口（百炼、DeepSeek、Kimi、Ollama 等均可直接接入） */
+export function createTitler(optsOrGetter) {
+  const resolveOpts = typeof optsOrGetter === 'function' ? optsOrGetter : () => optsOrGetter;
   return async (text) => {
-    const res = await fetch('https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', {
+    const opts = resolveOpts() || {};
+    if (opts.enabled === false) return { title: '', summary: '' };
+    const url = chatEndpoint(opts.baseUrl);
+    const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(url);
+    if (!opts.apiKey && !isLocal) return { title: '', summary: '' };
+    const headers = { 'Content-Type': 'application/json' };
+    if (opts.apiKey) headers.Authorization = `Bearer ${opts.apiKey}`;
+    const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      headers,
       body: JSON.stringify({
-        model,
+        model: opts.model || 'qwen-flash',
         temperature: 0.2,
         response_format: { type: 'json_object' },
         messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: text }],
@@ -35,12 +48,40 @@ export function createTitler({ apiKey, model }) {
     });
     if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
     const data = await res.json();
-    const out = JSON.parse(data.choices?.[0]?.message?.content || '{}');
+    const raw = data.choices?.[0]?.message?.content || '{}';
+    const cleaned = raw.replace(/^```json\s*|\s*```$/g, '').trim();
+    const out = JSON.parse(cleaned);
     return { title: String(out.title || '').trim().slice(0, 20), summary: String(out.summary || '').trim().slice(0, 60) };
   };
 }
 
-export function createConvs({ cos, prefix, titler, flushMs, log = console }) {
+/** 测试对话大模型连通性 */
+export async function testLlm(llmCfg) {
+  const t0 = Date.now();
+  if (llmCfg.enabled === false) {
+    return { ok: true, latencyMs: 0, message: '对话起标题功能已关闭（将自动截取首句作为标题）' };
+  }
+  const url = chatEndpoint(llmCfg.baseUrl);
+  const headers = { 'Content-Type': 'application/json' };
+  if (llmCfg.apiKey) headers.Authorization = `Bearer ${llmCfg.apiKey}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: llmCfg.model || 'qwen-flash',
+      temperature: 0,
+      max_tokens: 16,
+      messages: [{ role: 'user', content: '回复OK' }],
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`HTTP ${res.status}：${text.slice(0, 180)}`);
+  const ms = Date.now() - t0;
+  return { ok: true, latencyMs: ms, message: `模型 ${llmCfg.model} 连通正常，耗时 ${ms} ms` };
+}
+
+export function createConvs({ cos, prefix, titler, flushMs, onTitled = null, log = console }) {
   const file = createDayFile({ cos, prefix, suffix: '.convs.jsonl', idOf: (l) => `${l.device}|${l.id}`, flushMs, log });
   /** device -> 正在进行的对话 */
   const open = new Map();
@@ -69,9 +110,20 @@ export function createConvs({ cos, prefix, titler, flushMs, log = console }) {
     } catch (err) {
       log.error(`[convs] 起标题没成功：${err?.message || err}`);
     }
-    // 模型不行就拿第一句顶上，至少能搜到
+    // 模型不行或未配置时拿第一句顶上，至少能搜到
     if (!c.title) c.title = c.lines[0].text.replace(/[，。！？,.!?].*$/, '').slice(0, 12);
     save(c);
+    if (onTitled) {
+      onTitled({
+        id: beijingIso(c.idMs),
+        start: beijingIso(c.startMs),
+        end: beijingIso(c.endMs),
+        title: c.title,
+        summary: c.summary,
+        device: c.device,
+        text: c.lines.map((l) => l.text).join('\n'),
+      });
+    }
   }
 
   function close(c) {

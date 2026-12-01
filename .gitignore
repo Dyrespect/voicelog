@@ -1,5 +1,12 @@
+.DS_Store
 node_modules/
 .env
-*.env
-server/models/
-.DS_Store
+server/.env
+server/data/
+server/models/*.onnx
+server/models/*.tar.bz2
+firmware/src/secrets.h
+mac/.venv/
+__pycache__/
+releases/*.bin
+
