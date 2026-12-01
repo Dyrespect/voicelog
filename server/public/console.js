@@ -829,6 +829,8 @@
   async function initApp() {
     await Promise.all([loadStatus(), loadConfigAndExtras()]);
     renderMic();
+    const initTab = new URLSearchParams(location.search).get('tab');
+    if (initTab === 'logs') switchTab('logs');
   }
 
   async function boot() {

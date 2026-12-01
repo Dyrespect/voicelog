@@ -269,12 +269,12 @@ input:focus, select:focus, textarea:focus { border-color: var(--ink); }
 .seg-group { display: inline-flex; background: var(--subtle); padding: 3px; border-radius: 10px; }
 .seg { border: 0; background: transparent; color: var(--mute); font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
 .seg.active { background: var(--card); color: var(--ink); font-weight: 600; }
-.logs-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; align-items: start; }
+.logs-layout { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 14px; align-items: start; }
 .day-items { display: flex; flex-direction: column; gap: 5px; }
 .day-btn {
   width: 100%; text-align: left; border: 1px solid transparent; background: transparent; color: var(--ink);
   font: inherit; padding: 8px 10px; border-radius: 10px; cursor: pointer; display: flex; justify-content: space-between;
-  font-variant-numeric: tabular-nums;
+  align-items: center; gap: 8px; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .day-btn:hover, .day-btn.active { background: var(--subtle); }
 .day-btn.active { border-color: var(--line); font-weight: 600; }
