@@ -339,8 +339,21 @@ private:
         esp_timer_create_args_t click_args = {};
         click_args.callback = [](void* arg) {
             auto* self = static_cast<Spotpear_esp32_s3_lcd_1_54*>(arg);
+            auto state = Application::GetInstance().GetDeviceState();
+            if (state == kDeviceStateWifiConfiguring || state == kDeviceStateUpgrading) {
+                self->ScreenOn(10 * 60 * 1000);
+                return;
+            }
             if (!self->screen_on_) {
                 self->ScreenOn();
+                auto& vl = Voicelog::GetInstance();
+                if (vl.GetEnrollState() == Voicelog::kEnrollOk || vl.GetEnrollState() == Voicelog::kEnrollFail) {
+                    vl.ClearEnrollResult();
+                    if (vl.IsRecording()) {
+                        Application::GetInstance().Schedule(
+                            []() { Application::GetInstance().GetAudioService().EnableVoiceProcessing(true); });
+                    }
+                }
                 return;
             }
             self->ToggleRecording();
@@ -369,6 +382,7 @@ private:
             ScreenOn(60000);
         }, 3);
         boot_button_.OnLongPress([this]() {
+            ESP_LOGI(TAG, "BOOT 长按：进入配网热点");
             esp_timer_stop(click_timer_);
             ScreenOn(10 * 60 * 1000);
             EnterWifiConfigMode();
@@ -409,6 +423,12 @@ private:
             if (self->power_manager_->ChargingPin()) {
                 ESP_LOGI(TAG, "插上电了，不睡，重启接着录");
                 esp_restart();
+            }
+            self->power_manager_->SampleNow();
+            if ((int)self->power_manager_->GetBatteryLevel() > kBootMinLevel) {
+                ESP_LOGI(TAG, "电量已回升（%u%%），取消低电关机", (unsigned)self->power_manager_->GetBatteryLevel());
+                self->powering_off_ = false;
+                return;
             }
             if (!Voicelog::GetInstance().Drained() &&
                 esp_timer_get_time() / 1000 - self->power_off_at_ < kFlushBeforeOffMs) {
@@ -470,13 +490,11 @@ private:
 
 public:
 
-    Spotpear_esp32_s3_lcd_1_54() :
-#if CONFIG_VOICELOG_MODE
-        boot_button_(BOOT_BUTTON_GPIO, false, 0, 400)
-#else
-        boot_button_(BOOT_BUTTON_GPIO)
-#endif
-    {
+    Spotpear_esp32_s3_lcd_1_54() : boot_button_(BOOT_BUTTON_GPIO) {
+        // 深睡唤醒时先解除所有 GPIO 保持，避免背光脚和 GPIO_NUM_3 电源锁存被永久锁死
+        gpio_deep_sleep_hold_dis();
+        gpio_hold_dis(DISPLAY_BACKLIGHT_PIN);
+        rtc_gpio_hold_dis(GPIO_NUM_3);
 #if CONFIG_VOICELOG_MODE
         boot_lit_ = false;
         GetBacklight();

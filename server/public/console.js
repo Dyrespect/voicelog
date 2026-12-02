@@ -630,6 +630,12 @@
     copyText(snippet, '已复制 MCP JSON 配置');
   });
 
+  function secretInputVal(id, hasKey) {
+    const raw = $(id).value;
+    if (!raw.trim() && state.config?._has?.[hasKey]) return '__CLEAR__';
+    return raw;
+  }
+
   $('webhookForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const out = $('testWebhookOut');
@@ -639,7 +645,7 @@
         body: {
           agent: {
             webhookUrl: $('webhookUrl').value.trim(),
-            webhookSecret: $('webhookSecret').value,
+            webhookSecret: secretInputVal('webhookSecret', 'agent.webhookSecret'),
             pushOnDictation: $('pushOnDictation').checked,
             pushOnConversation: $('pushOnConversation').checked,
           },
@@ -713,7 +719,7 @@
     try {
       const r = await api('/test/llm', {
         method: 'POST',
-        body: { enabled: $('llmEnabled').checked, baseUrl: $('llmBaseUrl').value.trim(), model: $('llmModel').value.trim(), apiKey: $('llmApiKey').value },
+        body: { enabled: $('llmEnabled').checked, baseUrl: $('llmBaseUrl').value.trim(), model: $('llmModel').value.trim(), apiKey: secretInputVal('llmApiKey', 'llm.apiKey') },
       });
       showBox('testLlmOut', true, r.message);
     } catch (err) { showBox('testLlmOut', false, err.message); }
@@ -758,7 +764,7 @@
         enabled: $('llmEnabled').checked,
         baseUrl: $('llmBaseUrl').value.trim(),
         model: $('llmModel').value.trim(),
-        apiKey: $('llmApiKey').value,
+        apiKey: secretInputVal('llmApiKey', 'llm.apiKey'),
       },
       vad: {
         mode: $('vadMode').value,

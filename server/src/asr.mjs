@@ -41,7 +41,16 @@ function openDashscopeAsr(opts, handlers) {
   }
   const taskId = randomUUID();
   const header = (action) => ({ action, task_id: taskId, streaming: 'duplex' });
-  const upstream = new WebSocket(DASHSCOPE_WS_URL, { headers: { Authorization: `Bearer ${opts.apiKey}` } });
+  let upstream;
+  try {
+    upstream = new WebSocket(DASHSCOPE_WS_URL, { headers: { Authorization: `Bearer ${opts.apiKey}` } });
+  } catch (err) {
+    setImmediate(() => {
+      handlers.onError(`百炼 API Key 格式有误（含非法字符）：${err.message}`);
+      handlers.onDone();
+    });
+    return { send() {}, finish() {} };
+  }
   const pending = [];
   let started = false;
   let finishing = false;

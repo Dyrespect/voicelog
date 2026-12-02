@@ -284,7 +284,7 @@ export function createConfigStore({ serverDir, env = process.env, configFile = n
           if (v === '__CLEAR__') {
             next[sec][k] = '';
           } else if (typeof v === 'string' && v.trim() && !v.includes('…') && v !== MASK_SENTINEL) {
-            next[sec][k] = v.trim();
+            next[sec][k] = v.replace(/[\r\n\t]+/g, '').trim();
           }
           continue;
         }

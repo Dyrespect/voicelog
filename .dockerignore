@@ -1,0 +1,9 @@
+.git
+.gitignore
+releases
+server/node_modules
+server/data
+server/models
+server/.env
+*.log
+.DS_Store

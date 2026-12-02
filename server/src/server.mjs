@@ -66,8 +66,8 @@ function readBodyJson(req, maxBytes = 512 * 1024) {
   });
 }
 
-function sendJson(res, status, obj) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+function sendJson(res, status, obj, extraHeaders = {}) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extraHeaders });
   res.end(JSON.stringify(obj));
 }
 
@@ -632,9 +632,12 @@ export async function createVoiceLogServer({ serverDir = SERVER_DIR, env = proce
     try {
       const url = new URL(req.url, 'http://x');
       const pathname = url.pathname;
+      if (BASE && pathname === BASE) {
+        res.writeHead(301, { location: `${BASE}/${url.search}` }).end();
+        return;
+      }
       const strip = (p) => {
         if (!BASE) return p;
-        if (p === BASE) return '/';
         if (p.startsWith(BASE + '/')) return p.slice(BASE.length);
         return null;
       };
@@ -690,7 +693,7 @@ export async function createVoiceLogServer({ serverDir = SERVER_DIR, env = proce
       }
 
       if (rel === '/xiaozhi/enroll' && req.method === 'POST') {
-        if (!isDeviceAuth(req, url)) { res.writeHead(401).end(); return; }
+        if (!isDeviceAuth(req, url) && !isAdmin(req, url)) { res.writeHead(401).end(); return; }
         const device = url.searchParams.get('device') || [...xiaozhiLinks.keys()][0];
         const st = status.devices.get(device);
         const named = url.searchParams.has('name') ? url.searchParams.get('name') : '我';
@@ -700,7 +703,7 @@ export async function createVoiceLogServer({ serverDir = SERVER_DIR, env = proce
       }
 
       if (rel === '/xiaozhi/snapshot') {
-        if (!isDeviceAuth(req, url)) { res.writeHead(401).end(); return; }
+        if (!isDeviceAuth(req, url) && !isAdmin(req, url)) { res.writeHead(401).end(); return; }
         const device = url.searchParams.get('device') || [...xiaozhiLinks.keys()][0];
         if (req.method === 'POST') {
           const link = xiaozhiLinks.get(device);
@@ -735,19 +738,28 @@ export async function createVoiceLogServer({ serverDir = SERVER_DIR, env = proce
 
       // ---------- 标准 MCP 接口（供 Claude Code / Cursor / Antigravity / Dify / OpenClaw 接入） ----------
       if (rel === '/mcp' || rel === '/mcp/') {
-        if (!isAdmin(req, url)) { sendJson(res, 401, { error: '未授权，请携带管理密码（Authorization: Bearer <密码>）' }); return; }
+        const mcpCors = {
+          'access-control-allow-origin': '*',
+          'access-control-allow-methods': 'GET, POST, OPTIONS',
+          'access-control-allow-headers': 'Content-Type, Authorization, Mcp-Session-Id',
+        };
+        if (req.method === 'OPTIONS') {
+          res.writeHead(204, mcpCors).end();
+          return;
+        }
+        if (!isAdmin(req, url)) { sendJson(res, 401, { error: '未授权，请携带管理密码（Authorization: Bearer <密码>）' }, mcpCors); return; }
         if (req.method === 'GET') {
-          sendJson(res, 200, { name: 'voicelog', version: '3.0.0', transport: 'streamable-http', tools: agentTools.MCP_TOOLS.map((t) => t.name) });
+          sendJson(res, 200, { name: 'voicelog', version: '3.0.0', transport: 'streamable-http', tools: agentTools.MCP_TOOLS.map((t) => t.name) }, mcpCors);
           return;
         }
         if (req.method === 'POST') {
           const body = await readBodyJson(req);
           const reply = await agentTools.handleMcpRpc(body);
-          if (reply === null) { res.writeHead(202).end(); return; }
-          sendJson(res, 200, reply);
+          if (reply === null) { res.writeHead(202, mcpCors).end(); return; }
+          sendJson(res, 200, reply, mcpCors);
           return;
         }
-        res.writeHead(405).end();
+        res.writeHead(405, mcpCors).end();
         return;
       }
 
@@ -845,7 +857,11 @@ export async function createVoiceLogServer({ serverDir = SERVER_DIR, env = proce
         if (rel === '/api/test/llm' && req.method === 'POST') {
           const body = await readBodyJson(req);
           const merged = { ...cfg().llm, ...(body || {}) };
-          if (!merged.apiKey || merged.apiKey.includes('…') || merged.apiKey === '••••••••') merged.apiKey = configStore.effectiveLlmKey();
+          if (merged.apiKey === '__CLEAR__') {
+            merged.apiKey = merged.baseUrl?.includes('dashscope.aliyuncs.com') ? (cfg().asr.dashscopeApiKey || '') : '';
+          } else if (!merged.apiKey || merged.apiKey.includes('…') || merged.apiKey === '••••••••') {
+            merged.apiKey = configStore.effectiveLlmKey();
+          }
           try {
             const result = await testLlm(merged);
             sendJson(res, 200, result);
@@ -926,7 +942,6 @@ export async function createVoiceLogServer({ serverDir = SERVER_DIR, env = proce
 
         if (rel === '/api/days' && req.method === 'GET') {
           await daylog.flushAll();
-          await convs.closeAll().catch(() => {});
           await dayStats.flushAll();
           const pref = prefixOf();
           const items = await storage.list(pref);
@@ -1023,9 +1038,9 @@ export async function createVoiceLogServer({ serverDir = SERVER_DIR, env = proce
           const today = beijingDate(Date.now());
           const now = Date.now();
           const demoLines = [
-            { startMs: now - 3600000, endMs: now - 3594000, text: '刚把 65 块钱的正辰小方屏刷好了，今天带出门实测一下随身录音。', device: 'demo-board', speaker: '我', name: '陈默' },
+            { startMs: now - 3600000, endMs: now - 3594000, text: '刚把 65 块钱的正辰小方屏刷好了，今天带出门实测一下随身录音。', device: 'demo-board', speaker: '我' },
             { startMs: now - 3592000, endMs: now - 3585000, text: '这个复古磁带界面挺酷的，它平时会一直耗电吗？', device: 'demo-board', speaker: '说话人2' },
-            { startMs: now - 3583000, endMs: now - 3574000, text: '不会，用电池一分钟自动熄屏，安静的时候也不往云端送，转完文字原声直接删掉。', device: 'demo-board', speaker: '我', name: '陈默' },
+            { startMs: now - 3583000, endMs: now - 3574000, text: '不会，用电池一分钟自动熄屏，安静的时候也不往云端送，转完文字原声直接删掉。', device: 'demo-board', speaker: '我' },
           ];
           for (const l of demoLines) { daylog.add(l); convs.add(l); }
           dayStats.add('demo-board', now - 3600000, 42 * 60000);

@@ -6,7 +6,7 @@
 // - 传：单独一个任务（UplinkTask）负责开通道、断了每 5 秒重连、把队列从旧到新发出去，发成功才出队。
 //   网络卡住只卡这个任务，不影响录音、按键、屏幕。
 // - 每 30 秒报一次状态（电量、信号、队列里攒了多少、丢了多少），服务端放进 /voice/health。
-// 服务端：server/（/voice/xiaozhi/ota/、/voice/xiaozhi/ws），按开机毫秒 + hello 里的 boot_ms 换算真实时间。
+// 服务端：~/Desktop/随身录音/server（/voice/xiaozhi/ota/、/voice/xiaozhi/ws），按开机毫秒 + hello 里的 boot_ms 换算真实时间。
 #ifndef VOICELOG_H
 #define VOICELOG_H
 
@@ -36,15 +36,15 @@ public:
 
     /** 开机就调：分配队列、读出“在录还是停着”、起上传任务（协议还没好时它先等着） */
     void Start();
-    /** 激活完成、协议对象建好之后由主循环调一次 */
+    /** 激活完成、协议对象建好之后由主循环调一次；传 nullptr 时等待上传线程退出当前引用 */
     void SetProtocol(Protocol* protocol);
     /** 主循环拿到的每个 Opus 包都交给这里；只做拷贝，不阻塞 */
     void PushPacket(std::unique_ptr<AudioStreamPacket> packet);
 
     bool IsRecording() const { return recording_.load(); }
     /**
-     * 声纹页（陈默 10-17）：双击 BOOT 进入，能看到登记过的人。音量 − / + 上下选，单击录 15 秒，到点自己停。
-     * 再双击退出。退出后录音开关还是进来之前那样。选「我」再说“我是陈默”，名字记在“我”上。
+     * 声纹页（戴敬力 10-17）：双击 BOOT 进入，能看到登记过的人。音量 − / + 上下选，单击录 15 秒，到点自己停。
+     * 再双击退出。退出后录音开关还是进来之前那样。选「我」再说“我是戴敬力”，名字记在“我”上。
      */
     enum EnrollState { kEnrollNone = 0, kEnrollRecording, kEnrollWaiting, kEnrollOk, kEnrollFail };
     static constexpr int kEnrollSeconds = 15;
@@ -121,6 +121,7 @@ private:
     uint32_t drops_ = 0;  // 满了丢最旧的次数（上传任务用来判断它看中的那条还在不在）
 
     std::atomic<Protocol*> protocol_{nullptr};
+    std::mutex protocol_mu_;
     std::atomic<bool> recording_{true};
     std::atomic<bool> online_{false};
     std::atomic<uint32_t> dropped_ms_{0};

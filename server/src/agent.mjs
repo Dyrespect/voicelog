@@ -125,6 +125,15 @@ export function createAgentTools({ storage, prefixOf, daylog, convs, dayStats, d
       if (event === 'dictation.done' && w.pushOnDictation === false) return { skipped: true };
       if (event === 'conversation.titled' && w.pushOnConversation === false) return { skipped: true };
     }
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(w.webhookUrl);
+    } catch {
+      throw new Error('Webhook 地址格式无效');
+    }
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      throw new Error('Webhook 地址必须以 http:// 或 https:// 开头');
+    }
     const t0 = Date.now();
     const headers = { 'Content-Type': 'application/json', 'User-Agent': 'VoiceLog-Webhook/3.0' };
     if (w.webhookSecret) headers['X-VoiceLog-Secret'] = w.webhookSecret;
