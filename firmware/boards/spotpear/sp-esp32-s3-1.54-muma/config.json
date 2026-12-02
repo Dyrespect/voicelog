@@ -1,0 +1,23 @@
+{
+    "manufacturer": "spotpear",
+    "type": "sp-esp32-s3-1.54-muma",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "sp-esp32-s3-1.54-muma",
+            "sdkconfig_append": []
+        },
+        {
+            "name": "voicelog-spotpear-1.54-muma",
+            "sdkconfig_append": [
+                "CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y",
+                "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"partitions/v2/16m.csv\"",
+                "CONFIG_SPIRAM=y",
+                "CONFIG_VOICELOG_MODE=y",
+                "CONFIG_VOICELOG_BACKLOG_KB=6144",
+                "CONFIG_OTA_URL=\"\"",
+                "CONFIG_LV_USE_FONT_COMPRESSED=y"
+            ]
+        }
+    ]
+}

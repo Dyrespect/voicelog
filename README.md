@@ -98,10 +98,12 @@ npm start
 
 ### 第 3 步：连上 65 元 ESP32 小磁带机（可选，免装开发软件）
 
-购买一块现成焊好组装好的**正辰 1.54 寸 WiFi 方屏（ESP32-S3，16MB Flash，8MB PSRAM，约 60–70 元）**：
+现已官方提供**两款常见 1.54 寸现成焊好板子**的免编译通用固件（[Release v3.0.0](https://github.com/Dyrespect/voicelog/releases/tag/v3.0.0)）：
+- **正辰 1.54 寸 WiFi 方屏**（ESP32-S3 16MB/8MB，约 60–70 元）→ 下载 `voicelog-zhengchen-1.54-merged.bin`
+- **Spotpear 小木马 1.54 寸**（`sp-esp32-s3-1.54-muma`，ESP32-S3 16MB/8MB）→ 下载 `voicelog-spotpear-1.54-muma-merged.bin`
 
 1. **浏览器 30 秒刷入通用固件**（免编译、免装 ESP-IDF）：
-   下载 [Release v3.0.0](https://github.com/Dyrespect/voicelog/releases/tag/v3.0.0) 中的 **`voicelog-zhengchen-1.54-merged.bin`** → 数据线连电脑 → Chrome 打开 [ESP 网页刷机工具](https://espressif.github.io/esptool-js/) → 烧录地址填 **`0x0`** → 点击刷入。
+   按对应板型下载上述 **`*-merged.bin`** → 数据线连电脑 → Chrome 打开 [ESP 网页刷机工具](https://espressif.github.io/esptool-js/) → 烧录地址填 **`0x0`** → 点击刷入。
 2. **手机配网粘一行地址**：
    长按板子 `BOOT` 键进热点 → 手机连上热点后打开 `192.168.4.1` → 点顶部**「高级选项」** → 把电脑网页第 3 步高亮的那行地址（`http://<你电脑局域网IP>:8796/xiaozhi/ota/`）粘进 **Custom OTA URL** 保存重启。
 3. **开机自动上线**：

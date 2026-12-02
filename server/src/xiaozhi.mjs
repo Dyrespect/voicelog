@@ -20,10 +20,12 @@ export function boardOf(userAgent) {
   return /^[a-z][a-z0-9.-]*$/.test(b) ? b : 'voicelog-stick-s3';
 }
 
-/** 记录里板子的名字：型号前缀 + MAC 后 4 位（StickS3 一直叫 stick-xxxx，正辰 1.54 叫 zc-xxxx） */
+/** 记录里板子的名字：型号前缀 + MAC 后 4 位（StickS3 叫 stick-xxxx，正辰 1.54 叫 zc-xxxx，小木马 1.54 叫 muma-xxxx） */
 export function deviceName(userAgent, mac) {
   const tail = String(mac || '').replace(/[^0-9a-f]/gi, '').toLowerCase().slice(-4) || 'xz';
-  return `${boardOf(userAgent).includes('zhengchen') ? 'zc' : 'stick'}-${tail}`;
+  const board = boardOf(userAgent);
+  const prefix = board.includes('zhengchen') ? 'zc' : board.includes('muma') ? 'muma' : 'stick';
+  return `${prefix}-${tail}`;
 }
 
 export function otaResponse({ wsUrl, token, firmware = null, now = Date.now() }) {

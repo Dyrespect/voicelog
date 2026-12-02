@@ -17,7 +17,9 @@
    保存重启后，板子会向后台请求接入；到后台「设备与硬件」点击**「允许接入」**即可上线。
 
 2. **自行编译固件时设定默认地址**：
-   将 `firmware/voicelog/` 放入 `xiaozhi-esp32/main/voicelog/`，开启 `CONFIG_VOICELOG_MODE`，在 `menuconfig` 或板级配置中将 `CONFIG_OTA_URL` 设为你自己的 OTA 地址即可编译（默认测试硬件：正辰 1.54 寸 WiFi 方屏，ESP32-S3 16MB Flash / 8MB PSRAM）。
+   将 `firmware/voicelog/` 放入 `xiaozhi-esp32/main/voicelog/`，开启 `CONFIG_VOICELOG_MODE`，在 `menuconfig` 或板级配置中将 `CONFIG_OTA_URL` 设为你自己的 OTA 地址即可编译。目前已验证并内置适配的两款板型：
+   - **正辰 1.54 寸 WiFi 方屏**（`zhengchen/1.54tft-wifi`，ESP32-S3 16MB Flash / 8MB PSRAM）
+   - **Spotpear 小木马 1.54 寸**（`firmware/boards/spotpear/sp-esp32-s3-1.54-muma/`，支持非触摸 `-a` 版，单 `BOOT` 键单击亮屏/开关录音、双击 15 秒录声纹、三击切换电脑无线话筒、长按配网）
 
 ## 屏幕设计稿
 
